@@ -15,6 +15,12 @@ impl PdfCraftApp {
         WindowHost::of(ctx).set_root_frame(decision);
     }
 
+    /// Whether the app draws the window's frame (its own title bar) for `pref`, as the policy decides it here.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn app_draws_the_frame(&self, pref: TitleBarPref) -> bool {
+        !matches!(policy::decide_for(Prefix::new("PDFCRAFT"), Backend::from_env(), pref).frame, policy::Frame::Native)
+    }
+
     /// Whether Use system title bar changes anything here: the policy gives the desktop the window
     /// was framed for another frame for each setting. It doesn't on the web, on a tiling
     /// compositor, or where `PDFCRAFT_TITLEBAR` decides; nor before the window's frame is known.

@@ -479,6 +479,10 @@ pub struct PdfCraftApp {
     /// integrated title bar). Called once per frame, before the frame's input is read.
     #[cfg(target_os = "windows")]
     pub window_frame: Option<Box<dyn FnMut()>>,
+    /// The title bar choice [`PdfCraftApp::window_frame`] was last decided for, and whether the app draws the
+    /// frame for it: the guard runs only then, so the OS title bar a switch to Use system title bar asks for stays.
+    #[cfg(target_os = "windows")]
+    pub(crate) window_frame_for: Option<(craft::window::policy::TitleBarPref, bool)>,
     /// Native launch time, consumed after the first UI pass for startup diagnostics.
     pub startup_time: Option<std::time::Instant>,
     #[cfg(target_os = "macos")]

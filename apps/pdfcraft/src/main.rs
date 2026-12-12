@@ -736,10 +736,10 @@ fn app_creator<'a>(
                 }
             }));
             // The undecorated window must stay borderless, or the caption and border the toolkit gives it
-            // offset the drawn content from the pointer on some systems (#8845, #8793).
-            if integrated {
-                app.window_frame = window_frame::guard(window);
-            }
+            // offset the drawn content from the pointer on some systems (#8845, #8793). The guard is there
+            // whichever frame the window starts with, and the app runs it only while it draws the frame, so
+            // Use system title bar switches both ways without a restart.
+            app.window_frame = window_frame::guard(window, integrated);
             set_taskbar_icon(window);
         }
         // A personal fork: the releases the check finds are upstream's, without this fork's

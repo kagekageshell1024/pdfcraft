@@ -10,10 +10,22 @@ impl PdfCraftApp {
     /// a second pass of the same frame runs on what this call set and fires nothing twice.
     pub(super) fn prepare_raw_input(&mut self, ctx: &egui::Context, _raw: &mut egui::RawInput) {
         // The toolkit gives the undecorated window its caption back whenever it changes the window's flags (maximize,
-        // restore, ...): take it off again before the frame is laid out.
+        // restore, ...): take it off again before the frame is laid out. Only while the app draws the frame: after a
+        // switch to Use system title bar the caption is the one the window should have.
         #[cfg(target_os = "windows")]
-        if let Some(window_frame) = self.window_frame.as_mut() {
-            window_frame();
+        if self.window_frame.is_some() {
+            let choice = self.title_bar_choice;
+            let app_drawn = match self.window_frame_for {
+                Some((decided, app_drawn)) if decided == choice => app_drawn,
+                _ => {
+                    let app_drawn = self.app_draws_the_frame(choice);
+                    self.window_frame_for = Some((choice, app_drawn));
+                    app_drawn
+                }
+            };
+            if app_drawn && let Some(window_frame) = self.window_frame.as_mut() {
+                window_frame();
+            }
         }
         // Preferences and the control channel only change `title_bar_choice`; the window follows on the
         // next frame. Asking the policy again when nothing changed would re-read the platform each frame.
