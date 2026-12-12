@@ -25,6 +25,19 @@ jobs:
           ref: b076417b5880bd4154bd22f00695b1d28c6bea83
           path: craft-fonts
 
+      - name: 画面の翻訳（craft-i18n）の版を読む
+        id: i18n
+        shell: pwsh
+        # 本体が指定している版（craft-i18n.rev）に合わせる
+        run: echo "rev=$((Get-Content craft-i18n.rev -Raw).Trim())" >> $env:GITHUB_OUTPUT
+
+      - name: 画面の翻訳（craft-i18n）を取得
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/craft-i18n
+          ref: ${{ steps.i18n.outputs.rev }}
+          path: craft-i18n
+
       - name: Rustを準備
         uses: dtolnay/rust-toolchain@stable
 
@@ -40,6 +53,9 @@ jobs:
         run: |
           $env:CRAFT_FONTS_DIR = "$env:GITHUB_WORKSPACE\craft-fonts"
           $env:CRAFT_FONTS_REQUIRED = "1"
+          # 翻訳が無いと英語だけになるので、無ければビルドを止める
+          $env:CRAFT_I18N_DIR = "$env:GITHUB_WORKSPACE\craft-i18n"
+          $env:CRAFT_I18N_REQUIRED = "1"
           cargo build --release -p pdfcraft
 
       - name: できたexeを保存
