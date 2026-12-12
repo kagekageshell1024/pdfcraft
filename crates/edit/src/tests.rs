@@ -9171,9 +9171,10 @@ fn shaped_families(doc: &Document, page: usize) -> Vec<String> {
 #[test]
 fn added_japanese_text_is_drawn_from_the_japanese_face() {
     let mut doc = fixture();
-    let t = AddedText {
-        rect: [20.0, 100.0, 250.0, 300.0], text: "梁の断面を確認、RC梁 B×D=400×700 です。".into(), size: 12.0, ..AddedText::default()
-    };
+    let t =
+        AddedText {
+            rect: [20.0, 100.0, 250.0, 300.0], text: "梁の断面を確認、RC梁 B×D=400×700 です。".into(), size: 12.0, ..AddedText::default()
+        };
     if pdfcraft_fonts::document_japanese_font().is_none() {
         assert_eq!(first_undrawable(&t), Some('梁'));
         let before = list_added(&doc);
