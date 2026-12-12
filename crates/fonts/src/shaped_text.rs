@@ -9,7 +9,8 @@ use std::collections::{HashMap, HashSet};
 
 use pdfcraft_cos::{Dict, Document, Object, PdfString, Stream};
 
-use crate::{GlyphError, GlyphOutline, ShapedCluster, ShapedScript, latin_has, literal, shape_latin, shape_thai, shaped_glyph};
+use crate::japanese::{JapaneseStyle, japanese_fallback};
+use crate::{GlyphError, GlyphOutline, ShapedCluster, ShapedScript, latin_has, literal, shape_japanese, shape_latin, shape_thai, shaped_glyph};
 
 /// Most glyphs in one Type 3 font: its codes are single bytes, 1–240. Text gets one such font per
 /// 240 distinct clusters it needs.
@@ -57,15 +58,24 @@ pub fn latin_message(e: GlyphError, text: &str) -> String {
 /// the bundled Inter face; and the text between them, left to the standard font. An error when a
 /// run can't be shaped (no Thai face, a missing character).
 pub fn fallback_pieces(line: &str, thai: bool, latin: bool) -> Result<Vec<Piece>, GlyphError> {
+    fallback_pieces_with(line, thai, latin, None)
+}
+
+/// [`fallback_pieces`] with, when `japanese` is set, the characters the Japanese face draws
+/// ([`crate::japanese::japanese_fallback`]) shaped with that face in the given style.
+pub fn fallback_pieces_with(line: &str, thai: bool, latin: bool, japanese: Option<JapaneseStyle>) -> Result<Vec<Piece>, GlyphError> {
     #[derive(Clone, Copy, PartialEq)]
     enum Run {
         Thai,
+        Japanese,
         Latin,
         Standard,
     }
     let kind = |c: char| {
         if thai && is_thai(c) {
             Run::Thai
+        } else if japanese.is_some_and(|style| japanese_fallback(c, style)) {
+            Run::Japanese
         } else if latin && latin_fallback(c) {
             Run::Latin
         } else {
@@ -100,6 +110,7 @@ pub fn fallback_pieces(line: &str, thai: bool, latin: bool) -> Result<Vec<Piece>
     runs.into_iter()
         .map(|(run, s)| match run {
             Run::Thai => shape_thai(&s).map(Piece::Shaped),
+            Run::Japanese => shape_japanese(&s, japanese.unwrap_or_default()).map(Piece::Shaped),
             Run::Latin => shape_latin(&s).map(Piece::Shaped),
             Run::Standard => Ok(Piece::Latin(s)),
         })
@@ -122,6 +133,63 @@ pub fn fallback_width(text: &str, size: f64, thai: bool, latin: bool, standard: 
         Ok(pieces) => pieces_width(&pieces, size, 0.0, standard),
         Err(_) => standard(text, size),
     }
+}
+
+/// [`fallback_width`] with Japanese drawn from the Japanese face in `japanese`'s style.
+pub fn fallback_width_with(
+    text: &str,
+    size: f64,
+    thai: bool,
+    latin: bool,
+    japanese: Option<JapaneseStyle>,
+    standard: impl Fn(&str, f64) -> f64,
+) -> f64 {
+    let ja = |c: char| japanese.is_some_and(|style| japanese_fallback(c, style));
+    if !text.chars().any(|c| (thai && is_thai(c)) || ja(c) || (latin && latin_fallback(c))) {
+        return standard(text, size);
+    }
+    match fallback_pieces_with(text, thai, latin, japanese) {
+        Ok(pieces) => pieces_width(&pieces, size, 0.0, standard),
+        Err(_) => standard(text, size),
+    }
+}
+
+/// [`fallback_appearance_lines`] with Japanese drawn from the Japanese face in `japanese`'s style.
+/// The Type 3 fonts are named `PCJa…` when Japanese is drawn.
+pub fn fallback_appearance_lines_with(
+    lines: &[String],
+    thai: bool,
+    latin: bool,
+    japanese: Option<JapaneseStyle>,
+    fonts: &mut Dict,
+) -> (Vec<Vec<Piece>>, ShapedFonts) {
+    let plain = |l: &String| vec![Piece::Latin(l.clone())];
+    let ja = |c: char| japanese.is_some_and(|style| japanese_fallback(c, style));
+    let needs = |c: char| (thai && is_thai(c)) || ja(c) || (latin && latin_fallback(c));
+    let pieces: Vec<Vec<Piece>> = lines
+        .iter()
+        .map(|l| if l.chars().any(needs) { fallback_pieces_with(l, thai, latin, japanese).unwrap_or_else(|_| plain(l)) } else { plain(l) })
+        .collect();
+    let prefix = if lines.iter().any(|l| l.chars().any(ja)) {
+        "PCJa"
+    } else if thai {
+        "PCTh"
+    } else {
+        "PCLa"
+    };
+    match ShapedFonts::new(clusters(pieces.iter().map(Vec::as_slice)), shaped_glyph, &Dict::new(), fonts, prefix, &mut |o| o).map_err(|(e, _)| e) {
+        Ok(shaped) => (pieces, shaped),
+        Err(_) => (lines.iter().map(plain).collect(), ShapedFonts::default()),
+    }
+}
+
+/// [`first_undrawable`] for a text box appearance that draws Thai and, in `japanese`'s style,
+/// Japanese beside the standard font: the first character it would still draw as `?`.
+pub fn first_undrawable_with(s: &str, japanese: JapaneseStyle) -> Option<char> {
+    s.split(['\n', '\r']).find_map(|line| {
+        let fails = fallback_pieces_with(line, true, false, Some(japanese)).is_err();
+        line.chars().find(|c| if is_thai(*c) || japanese_fallback(*c, japanese) { fails } else { !crate::win_ansi_encodable(*c) })
+    })
 }
 
 /// A piece of a line of shaped text, in drawing order.
@@ -460,6 +528,8 @@ fn type3_font(clusters: &[&ShapedCluster], outlines: &HashMap<(ShapedScript, u32
                 ShapedScript::Hebrew => "Hebrew",
                 ShapedScript::Thai => "Thai",
                 ShapedScript::Latin => "Inter",
+                ShapedScript::Japanese | ShapedScript::JapaneseBold => "BIZ UDPGothic",
+                ShapedScript::JapaneseMincho => "Shippori Mincho",
             },
             |f| f.family,
         ),

@@ -319,6 +319,10 @@ pub(super) fn shaped_layout(t: &AddedText, line: &str, rtl: bool) -> Result<(Vec
                     ShapedScript::Latin => {
                         pdfcraft_fonts::shape_latin(&s).map_err(|e| EditError::Invalid(pdfcraft_fonts::shaped_text::latin_message(e, &s)))?
                     }
+                    // Not a script this layout splits out (text boxes only).
+                    ShapedScript::Japanese | ShapedScript::JapaneseBold | ShapedScript::JapaneseMincho => {
+                        return Err(EditError::Invalid(format!("the Japanese font can't show \"{s}\"")));
+                    }
                 };
                 Piece::Shaped(shaped)
             } else if run_rtl {

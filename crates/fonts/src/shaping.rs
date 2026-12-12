@@ -32,6 +32,13 @@ pub enum ShapedScript {
     /// ([`crate::document_latin_fonts`]), which every build has: for the ones WinAnsiEncoding
     /// lacks, beside the standard font that draws the rest.
     Latin,
+    /// Japanese in the craft-fonts Gothic face (BIZ UDPGothic), for text boxes
+    /// ([`crate::japanese`]).
+    Japanese,
+    /// Japanese in the bold Gothic face.
+    JapaneseBold,
+    /// Japanese in the Mincho face, beside a serif standard font.
+    JapaneseMincho,
 }
 
 impl ShapedScript {
@@ -41,6 +48,9 @@ impl ShapedScript {
             Self::Hebrew => crate::document_hebrew_font(false),
             Self::Thai => crate::document_thai_font(),
             Self::Latin => crate::document_latin_fonts(false).into_iter().next(),
+            Self::Japanese => crate::document_japanese_font_for_style(false, false),
+            Self::JapaneseBold => crate::document_japanese_font_for_style(false, true),
+            Self::JapaneseMincho => crate::document_japanese_font_for_style(true, false),
         }
     }
 }
@@ -50,11 +60,17 @@ fn face(script: ShapedScript) -> Option<&'static (FontRef<'static>, ShaperData)>
     static HEBREW: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
     static THAI: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
     static LATIN: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
+    static JAPANESE: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
+    static JAPANESE_BOLD: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
+    static JAPANESE_MINCHO: OnceLock<Option<(FontRef<'static>, ShaperData)>> = OnceLock::new();
     let cache = match script {
         ShapedScript::Arabic => &FACE,
         ShapedScript::Hebrew => &HEBREW,
         ShapedScript::Thai => &THAI,
         ShapedScript::Latin => &LATIN,
+        ShapedScript::Japanese => &JAPANESE,
+        ShapedScript::JapaneseBold => &JAPANESE_BOLD,
+        ShapedScript::JapaneseMincho => &JAPANESE_MINCHO,
     };
     cache
         .get_or_init(|| {
@@ -96,6 +112,18 @@ pub fn thai_has(c: char) -> bool {
 /// original Unicode text exactly once, including when wrapped or copied from the saved PDF.
 pub fn shape_thai(text: &str) -> Result<Vec<ShapedCluster>, GlyphError> {
     shape_script(text, false, ShapedScript::Thai)
+}
+
+/// Whether `script`'s face has a glyph for `c` (false without the face).
+pub(crate) fn script_has(script: ShapedScript, c: char) -> bool {
+    face(script).is_some_and(|(font, _)| font.charmap().map(c).is_some_and(|g| g.to_u32() != 0))
+}
+
+/// Shape a left-to-right run of Japanese `text` with the craft-fonts Japanese face in `style`.
+/// [`GlyphError::NoFont`] without craft-fonts; [`GlyphError::Missing`] when the face lacks a
+/// character.
+pub fn shape_japanese(text: &str, style: crate::japanese::JapaneseStyle) -> Result<Vec<ShapedCluster>, GlyphError> {
+    shape_script(text, false, style.script())
 }
 
 /// Whether the bundled Inter face has a glyph for `c`.
@@ -146,11 +174,17 @@ fn shape_script(text: &str, rtl: bool, kind: ShapedScript) -> Result<Vec<ShapedC
             LatinRun::Cyrillic => script::CYRILLIC,
             LatinRun::Latin => script::LATIN,
         },
+        ShapedScript::Japanese | ShapedScript::JapaneseBold | ShapedScript::JapaneseMincho => script::HAN,
     });
     // Preserve the historical Arabic per-character mapping; Hebrew, Thai and Latin marks stay with their base.
     buffer.set_cluster_level(match kind {
         ShapedScript::Arabic => BufferClusterLevel::Characters,
-        ShapedScript::Hebrew | ShapedScript::Thai | ShapedScript::Latin => BufferClusterLevel::MonotoneGraphemes,
+        ShapedScript::Hebrew
+        | ShapedScript::Thai
+        | ShapedScript::Latin
+        | ShapedScript::Japanese
+        | ShapedScript::JapaneseBold
+        | ShapedScript::JapaneseMincho => BufferClusterLevel::MonotoneGraphemes,
     });
     let shaped = shaper.shape(buffer, ShapeOptions::new());
     // Clusters are byte offsets into `text`; a cluster shows the characters up to the next one.

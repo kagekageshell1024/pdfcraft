@@ -94,6 +94,10 @@ pub(super) fn draw_laid_shaped(
             ShapedScript::Hebrew => hebrew_error(e, &c.text),
             ShapedScript::Thai => thai_error(e, &c.text),
             ShapedScript::Latin => EditError::Invalid(pdfcraft_fonts::shaped_text::latin_message(e, &c.text)),
+            // Not a script added text splits out (text boxes only).
+            ShapedScript::Japanese | ShapedScript::JapaneseBold | ShapedScript::JapaneseMincho => {
+                EditError::Invalid(format!("the Japanese font can't show \"{}\"", c.text))
+            }
         })?;
     // A run the shaped layout leaves as a `Piece::Latin` but that WinAnsi cannot encode (Greek or
     // Cyrillic) is drawn with the bundled Inter face, embedded, so it is not silently lost to

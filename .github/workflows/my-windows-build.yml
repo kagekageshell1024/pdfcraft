@@ -1,0 +1,50 @@
+# 自分用のWindows版ビルド（日本語テキストボックス対応版）
+# GitHubの「Actions」→「My Windows build」→「Run workflow」で実行します。
+# 公開リポジトリなら、GitHubの標準の実行環境は無料です。
+name: My Windows build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: PdfCraft本体を取得
+        uses: actions/checkout@v4
+
+      - name: 日本語フォント（craft-fonts）を取得
+        uses: actions/checkout@v4
+        with:
+          repository: storytold/craft-fonts
+          # 本家のリリースと同じ版
+          ref: b076417b5880bd4154bd22f00695b1d28c6bea83
+          path: craft-fonts
+
+      - name: Rustを準備
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: ビルド結果のキャッシュ（2回目以降を速くする）
+        uses: Swatinem/rust-cache@v2
+
+      - name: OCRのモデルを取得（失敗してもビルドは続ける）
+        continue-on-error: true
+        run: cargo xtask models
+
+      - name: ビルド
+        shell: pwsh
+        run: |
+          $env:CRAFT_FONTS_DIR = "$env:GITHUB_WORKSPACE\craft-fonts"
+          $env:CRAFT_FONTS_REQUIRED = "1"
+          cargo build --release -p pdfcraft
+
+      - name: できたexeを保存
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdfcraft-windows-japanese
+          path: target/release/pdfcraft.exe
+          retention-days: 30
