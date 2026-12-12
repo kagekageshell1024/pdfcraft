@@ -864,7 +864,13 @@ impl PdfCraftApp {
             "edit.column_select" => self.quick_tool = crate::QuickTool::ColumnSelect,
             "edit.snapshot" => {
                 self.quick_tool = crate::QuickTool::Snapshot;
+                self.snapshot_transparent = false;
                 self.notify_tr("Drag a rectangle around the area to copy");
+            }
+            "edit.snapshot_transparent" => {
+                self.quick_tool = crate::QuickTool::Snapshot;
+                self.snapshot_transparent = true;
+                self.notify(crate::snapshot_transparent::start_message());
             }
             "comment.copy" => {
                 let Some(i) = active else { return Some(false) };

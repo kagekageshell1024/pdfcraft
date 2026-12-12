@@ -132,6 +132,17 @@ impl PdfCraftApp {
         if self.views.get(index).map(|v| v.id).is_some_and(|id| !self.may_copy(id)) {
             return;
         }
+        // Edit ▸ Take a snapshot (transparent background) chose the tool: white goes transparent.
+        if self.snapshot_transparent && self.quick_tool == crate::QuickTool::Snapshot {
+            match self.snapshot_transparent(ctx, index, page, view_rect) {
+                Ok((w, h)) => {
+                    self.views[index].session.area_pick = Some((page, view_rect));
+                    self.notify(crate::snapshot_transparent::copied_message(w, h));
+                }
+                Err(e) => self.notify_fmt("Couldn't take the snapshot: {e}", &[("e", &e.to_string())]),
+            }
+            return;
+        }
         match self.snapshot(ctx, index, page, view_rect) {
             Ok((w, h)) => {
                 self.views[index].session.area_pick = Some((page, view_rect));
@@ -241,7 +252,7 @@ impl PdfCraftApp {
 
     /// Render `view_rect` (page view points) of `page` in view `index` at its current zoom:
     /// (width, height, premultiplied RGBA).
-    fn render_area(
+    pub(crate) fn render_area(
         &self,
         ctx: &egui::Context,
         index: usize,

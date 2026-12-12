@@ -2356,6 +2356,7 @@ fn apply_frame_requests(app: &mut PdfCraftApp, ctx: &egui::Context, index: usize
         }
         Some(PageMenuAction::TakeSnapshot) => {
             app.quick_tool = QuickTool::Snapshot;
+            app.snapshot_transparent = false;
         }
         Some(PageMenuAction::EditPdf) => {
             app.quick_tool = QuickTool::EditText;

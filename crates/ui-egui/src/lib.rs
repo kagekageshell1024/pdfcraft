@@ -107,6 +107,7 @@ mod persist;
 mod platform;
 #[cfg(not(target_arch = "wasm32"))]
 mod script_dialog;
+mod snapshot_transparent;
 mod state;
 mod tools;
 mod workflows;
@@ -693,6 +694,8 @@ pub struct PdfCraftApp {
     pub(crate) object_clip_mark: app::ObjectClipMark,
     /// The last snapshot (width, height, RGBA), also put on the clipboard.
     pub last_snapshot: Option<(u32, u32, pdfcraft_render::Pixels)>,
+    /// Whether the Snapshot tool was chosen as Take a snapshot (transparent background): its copy makes white transparent.
+    pub snapshot_transparent: bool,
     /// What `last_snapshot` was taken of: (document, page, rectangle in page view points).
     last_snapshot_of: Option<(DocId, usize, [f32; 4])>,
     /// The last image copied with Copy Image (width, height, straight RGBA), also put on the

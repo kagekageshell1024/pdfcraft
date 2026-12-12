@@ -679,6 +679,9 @@ pub fn command_label(text: &str) -> String {
 /// that keeps the label's shape ([`own_id`]), otherwise [`command_label`] of the current English
 /// label.
 pub fn menu_label(id: &str, label: &str) -> String {
+    if id == "edit.snapshot_transparent" {
+        return crate::snapshot_transparent::menu_label().to_owned();
+    }
     let lang = current();
     match own_id(lang, id, label).then(|| lang.i18n().get(lang.lang, "@id", id)).flatten() {
         Some(translated) => translated.to_owned(),
