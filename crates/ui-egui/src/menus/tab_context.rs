@@ -38,6 +38,30 @@ pub(crate) enum Action {
         tab: u64,
         down: bool,
     },
+    /// Move a saved, unchanged tab to a PdfCraft window of its own (`--new-window`), by its view key.
+    OpenInNewWindow(u64),
+}
+
+/// The tab menu's "Open in new window" label: Japanese in a Japanese interface (the catalog has no
+/// entry for it yet), English otherwise.
+pub(crate) fn open_in_new_window_label() -> &'static str {
+    if crate::i18n::current().code() == "ja" { "新しいウィンドウで開く" } else { "Open in new window" }
+}
+
+/// Whether the tab menu offers "Open in new window": a desktop build that hands files to a window of
+/// its own (Windows, Linux and the BSDs; macOS routes opens to the running app).
+pub(crate) const CAN_OPEN_IN_NEW_WINDOW: bool = cfg!(all(not(target_arch = "wasm32"), not(target_os = "macos")));
+
+/// Start PdfCraft again with `path` in a window of its own.
+#[cfg(not(target_arch = "wasm32"))]
+fn launch_new_window(path: &str) -> std::io::Result<()> {
+    let exe = std::env::current_exe()?;
+    std::process::Command::new(exe).arg("--new-window").arg("--").arg(path).spawn().map(drop)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn launch_new_window(_path: &str) -> std::io::Result<()> {
+    Err(std::io::Error::other("the browser can't open another window"))
 }
 
 /// Reveal a local file without opening it or changing document/Recent state. The file manager call
@@ -152,6 +176,18 @@ impl crate::PdfCraftApp {
                 }
             }
             Action::Rename(id) => self.start_rename(ctx, id),
+            Action::OpenInNewWindow(tab) => {
+                let Some(i) = self.tab_with_key(tab) else { return };
+                // Only a saved document without unsaved changes moves: the new window opens the file on disk.
+                if self.has_unsaved_work(i) || self.has_unsaved_typing(i) {
+                    return;
+                }
+                let Some(path) = self.views.get(i).and_then(|v| self.session.get(v.id)).and_then(|d| d.path.clone()) else { return };
+                match launch_new_window(&path) {
+                    Ok(()) => self.close_tab(i),
+                    Err(e) => self.notify_error(format!("Couldn't open a new window: {e}")),
+                }
+            }
         }
     }
 }
@@ -347,3 +383,8 @@ mod tests {
         assert_eq!(h.state().session.get(h.state().views[0].id).unwrap().name, "second.pdf");
     }
 }
+
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "tab_context_new_window_tests.rs"]
+mod new_window_tests;

@@ -458,6 +458,8 @@ fn show_tab_context_menu(app: &mut PdfCraftApp, ui: &mut egui::Ui, place: Place,
     let doc = view.map(|v| v.id);
     let path = doc.and_then(|id| app.session.get(id)).and_then(|d| d.path.clone());
     let can_reopen = !app.closed_tabs.is_empty();
+    // A new window opens the file on disk: only a saved document without unsaved changes can move there.
+    let can_move_to_window = path.is_some() && view_idx.is_some_and(|i| !app.has_unsaved_work(i) && !app.has_unsaved_typing(i));
     let is_pinned = view.is_some_and(|v| v.pinned);
     let current_group = view.and_then(|v| v.group);
     let tabs_in_place = app.tabs_in(place);
@@ -543,6 +545,11 @@ fn show_tab_context_menu(app: &mut PdfCraftApp, ui: &mut egui::Ui, place: Place,
         }
         if MenuItem::new(tl!("Split down").to_string()).show(ui).ran {
             chosen = Some(Action::Split { tab, down: true });
+        }
+        if crate::tab_context::CAN_OPEN_IN_NEW_WINDOW
+            && MenuItem::new(crate::tab_context::open_in_new_window_label().to_string()).enabled(can_move_to_window).show(ui).ran
+        {
+            chosen = Some(Action::OpenInNewWindow(tab));
         }
         ui.separator();
         if MenuItem::new(reveal_label.clone()).enabled(CAN_REVEAL && path.is_some()).show(ui).ran
