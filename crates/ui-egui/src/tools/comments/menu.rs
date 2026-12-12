@@ -360,6 +360,8 @@ pub(crate) fn quick_bar_controls(ui: &mut egui::Ui, tool: CommentTool, prefs: &m
                 if w != style.width {
                     prefs.set_width(tool, w);
                 }
+                // PdfCraft JA: the line style (docs/my-fork/line-styles.md).
+                super::line_style_ui::tool_controls(ui, tool, &mut *prefs);
                 false
             },
         );

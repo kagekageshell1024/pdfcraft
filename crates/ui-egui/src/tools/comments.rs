@@ -31,6 +31,8 @@ mod bridge;
 pub(crate) mod colours;
 mod composer;
 mod geometry;
+/// PdfCraft JA: line styles (docs/my-fork/line-styles.md).
+pub(crate) mod line_style_ui;
 mod menu;
 mod overlay;
 mod popups;
@@ -446,6 +448,14 @@ impl CommentPrefs {
     }
 
     /// The border's own colour for new text boxes and callouts (`None`: the text colour).
+    /// PdfCraft JA: the line style of new comments of `tool`; one the tool's comments can't take
+    /// is a solid line.
+    pub fn set_line_style(&mut self, tool: CommentTool, style: pdfcraft_engine::LineStyle) {
+        if let Some((_, s)) = self.styles.iter_mut().find(|(t, _)| *t == tool) {
+            s.line_style = if line_style_ui::tool_fits(tool, style) { style } else { pdfcraft_engine::LineStyle::Solid };
+        }
+    }
+
     pub fn set_border_color(&mut self, tool: CommentTool, color: Option<Rgb>) {
         if let Some((_, s)) = self.styles.iter_mut().find(|(t, _)| *t == tool) {
             s.border_color =

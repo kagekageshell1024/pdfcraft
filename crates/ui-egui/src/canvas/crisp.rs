@@ -169,7 +169,7 @@ fn read_level(path: &Path) -> Crisp {
 
 /// The Preferences row for `level` (Appearance); not shown on the web.
 pub(crate) fn pref_row(level: Crisp) -> RowSpec<'static> {
-    let entries: Vec<Entry> = Crisp::ALL.into_iter().map(|l| Entry::new(l.id(), l.label())).collect();
+    let entries: Vec<Entry<&'static str>> = Crisp::ALL.into_iter().map(|l| Entry::new(l.id(), l.label().to_string())).collect();
     RowSpec::new(ROW, text("文字と線をくっきり表示", "Crisp text and lines"), RowKind::choice(level.id(), entries))
         .help(text(
             "画面に表示するページの文字や細い線の縁を濃くして、くっきり見せます。PDFの中身・印刷・スナップショットは変わりません。",

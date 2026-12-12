@@ -1330,6 +1330,8 @@ fn style_one(doc: &mut Document, r: ObjRef, change: StyleChange, meta: &Meta) ->
             bs.set(b"W".to_vec(), Object::Real(w));
             d.set(b"BS".to_vec(), Object::Dict(bs));
             d.remove(b"Border");
+            // PdfCraft JA: a dash pattern keeps its proportions, a cloudy shape its size.
+            crate::line_style::follow_width(d, old_w, w);
             if d.name(b"Subtype") == Some(b"Ink")
                 && let Some(rect) = ink_rect_for_width(d, old_w, w)
             {

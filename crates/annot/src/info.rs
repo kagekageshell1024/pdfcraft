@@ -328,6 +328,8 @@ pub struct Props {
     pub fill_opacity: Option<f64>,
     /// How opaque a text box's, typewriter text's or callout's text is drawn.
     pub text_opacity: Option<f64>,
+    /// PdfCraft JA: the line style, for the kinds that have one.
+    pub line_style: Option<crate::LineStyle>,
 }
 
 /// The current properties of the comment at `(page, index)`.
@@ -373,6 +375,7 @@ pub fn props(doc: &Document, page: usize, index: usize) -> Option<Props> {
         border_shape: (subtype == "FreeText" && !d.contains(b"CL")).then(|| BorderShape::of(d)),
         fill_opacity: fillable(&subtype).then(|| appearance::part_opacity(d).fill),
         text_opacity: (subtype == "FreeText").then(|| appearance::part_opacity(d).text),
+        line_style: crate::line_style::has_line_style(&subtype).then(|| crate::line_style_of(d)),
         subtype,
         endings: line_endings_of(d),
     })

@@ -160,7 +160,9 @@ pub fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
         .pinned_title(tl!("Folders").to_string())
         .drop_hint(tl!("Files you open in PdfCraft appear here. Drop a PDF anywhere to open it.").to_string())
         .section(StartPlace::BeforeRecent, |ui, _| {
-            let _ = Text::new(tl!("Welcome to PdfCraft").to_string()).role(TypeRole::Display).show(ui);
+            // PdfCraft JA: the fork's own name, in Japanese in a Japanese interface (the catalog's entry names PdfCraft).
+            let welcome = if crate::i18n::current().code() == "ja" { "PdfCraft JA へようこそ" } else { "Welcome to PdfCraft JA" };
+            let _ = Text::new(welcome.to_string()).role(TypeRole::Display).show(ui);
             let _ = Text::new(tl!("An open-source PDF workbench — local, private, and scriptable.").to_string()).show(ui);
             if community_card {
                 Stack::new().label(tl!("Join the ArtCraft community")).fill_width().surface(SurfaceKind::Raised).pad(Pad::Regular).show(

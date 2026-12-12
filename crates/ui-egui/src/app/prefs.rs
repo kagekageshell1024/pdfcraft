@@ -223,6 +223,7 @@ impl PdfCraftApp {
                     "fill": s.fill,
                     "border_color": s.border_color,
                     "border_shape": s.border_shape.name(),
+                    "line_style": s.line_style.id(),
                 })
             })
             .collect();
@@ -616,6 +617,10 @@ impl PdfCraftApp {
                 }
                 if let Some(shape) = e["border_shape"].as_str().and_then(pdfcraft_engine::BorderShape::parse) {
                     self.comment_prefs.set_border_shape(tool, shape);
+                }
+                // PdfCraft JA: the tool's line style (docs/my-fork/line-styles.md).
+                if let Some(line) = e["line_style"].as_str().and_then(pdfcraft_engine::LineStyle::from_id) {
+                    self.comment_prefs.set_line_style(tool, line);
                 }
             }
         }

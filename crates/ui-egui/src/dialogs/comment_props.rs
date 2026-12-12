@@ -18,7 +18,7 @@ use pdfcraft_engine::{BorderShape, CommentProps, Edit, LineEnding, NoteIcon};
 
 use crate::PdfCraftApp;
 use crate::colour_picker::PickerHost;
-use crate::comments::{RecentColours, border_choice, fill_choice, palette};
+use crate::comments::{RecentColours, border_choice, fill_choice, line_style_ui, palette};
 
 /// A comment colour as the dialog's field value.
 fn field_colour(c: pdfcraft_engine::Rgb) -> FieldValue {
@@ -113,6 +113,11 @@ fn opening(o: &CommentProps) -> DialogFields {
     for (i, ending) in o.endings.iter().flatten().enumerate() {
         f.set(ending_key(i), ending.name());
     }
+    if let Some(style) = o.line_style {
+        let (kind, size) = line_style_ui::dialog_values(style);
+        f.set("line_style", kind);
+        f.set("cloud_size", size);
+    }
     f.set("author", o.author.clone());
     f.set("subject", o.subject.clone());
     f.set("locked", FieldValue::Bool(o.locked));
@@ -173,6 +178,9 @@ pub fn edited(original: &CommentProps, fields: &DialogFields) -> CommentProps {
                 *ending = LineEnding::ALL.into_iter().find(|l| l.name() == name).unwrap_or(*ending);
             }
         }
+    }
+    if e.line_style.is_some() {
+        e.line_style = line_style_ui::from_dialog(text("line_style").as_deref(), text("cloud_size").as_deref()).or(e.line_style);
     }
     e.author = text("author").unwrap_or(e.author);
     e.subject = text("subject").unwrap_or(e.subject);
@@ -285,6 +293,9 @@ fn comment_props_dialog<'b>(
                 .decimals(1)
                 .unit(UnitKind::Points),
         ));
+    }
+    if o.line_style.is_some() {
+        rows.extend(line_style_ui::dialog_rows(&o.subtype).into_iter().map(PropertyRow::field));
     }
     for i in 0..o.endings.as_ref().map_or(0, Vec::len) {
         let options = LineEnding::ALL.into_iter().map(|l| (l.name().to_string(), ending_label(l).into())).collect();
@@ -426,6 +437,9 @@ impl PdfCraftApp {
         }
         if let Some(size) = p.font_size {
             self.comment_prefs.set_font_size(tool, size);
+        }
+        if let Some(line) = p.line_style.filter(|s| line_style_ui::tool_fits(tool, *s)) {
+            self.comment_prefs.set_line_style(tool, line);
         }
         self.notify_fmt("New {tool} comments will look like this one", &[("tool", &crate::i18n::in_sentence(tl!(tool.label())))]);
     }
@@ -637,6 +651,10 @@ fn changes(o: &CommentProps, e: &CommentProps, page: usize, index: usize, t: &Co
         && let Some(shape) = drawn_border_shape(&shaped).filter(|s| Some(*s) != t.border_shape)
     {
         out.push(Edit::BorderShapeAnnotation { page, index, shape });
+    }
+    // PdfCraft JA: after the width, whose multiples the dash pattern is.
+    if let Some(style) = line_style_ui::change(o, e, t) {
+        out.push(Edit::LineStyleAnnotation { page, index, style });
     }
     let author = (e.author != o.author).then(|| e.author.clone());
     let subject = (e.subject != o.subject).then(|| e.subject.clone());

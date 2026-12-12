@@ -520,6 +520,8 @@ pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> R
         }
         _ => {}
     }
+    // PdfCraft JA: the tool's line style (docs/my-fork/line-styles.md).
+    crate::line_style::apply_new(&mut d, style.line_style);
     if fill_sign_shape(&new.shape) {
         // Survives a later subject edit, so flatten-on-save still finds the mark.
         d.set(b"PCFillSign".to_vec(), Object::Bool(true));

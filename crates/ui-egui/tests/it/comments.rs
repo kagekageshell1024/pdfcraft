@@ -3551,6 +3551,7 @@ fn a_moved_comment_is_drawn_where_it_goes_before_release() {
             text_opacity: None,
             border_color: None,
             border_shape: pdfcraft_engine::BorderShape::Rectangle,
+            line_style: pdfcraft_engine::LineStyle::Solid,
         };
         let ctx_h = h.ctx.clone();
         assert!(h.state_mut().apply_edit(

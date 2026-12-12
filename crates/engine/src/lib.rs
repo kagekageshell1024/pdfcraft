@@ -138,6 +138,8 @@ pub use pdfcraft_annot::{
     OverlayFont, OverlayLook, Props as CommentProps, ReviewState, Rgb, Shape, Side as CalloutSide, StampGroup, StampKind, Style, callout_attach,
     callout_knee, callout_side, rect_quad,
 };
+// PdfCraft JA: line styles (docs/my-fork/line-styles.md).
+pub use pdfcraft_annot::{CloudSize, LineStyle};
 pub use pdfcraft_annot::{MAX_MODEL_BYTES as MAX_3D_MODEL_BYTES, ModelFormat as Model3dFormat};
 pub use pdfcraft_forms::detect;
 pub use pdfcraft_optimize as optimize;

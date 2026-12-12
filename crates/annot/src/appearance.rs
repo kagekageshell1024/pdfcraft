@@ -385,7 +385,10 @@ fn dash(d: &Dict) -> String {
         None => d.get(b"Border").and_then(Object::as_array).and_then(|b| b.get(3)).and_then(dash_array),
     };
     let Some(arr) = arr else { return String::new() };
-    format!("[{}] 0 d\n", arr.iter().map(|x| n(*x)).collect::<Vec<_>>().join(" "))
+    // PdfCraft JA (docs/my-fork/line-styles.md): dots, whose dashes are no longer than the line is
+    // wide, have round ends; other dashes flat ones, so the gaps show as long as the pattern says.
+    let dots = arr.iter().step_by(2).all(|x| *x <= border_width(d).max(1.0) + 1e-6);
+    format!("[{}] 0 d\n{} J\n", arr.iter().map(|x| n(*x)).collect::<Vec<_>>().join(" "), u8::from(dots))
 }
 
 fn rg(c: Rgb) -> String {

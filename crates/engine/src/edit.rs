@@ -324,6 +324,12 @@ pub enum Edit {
         index: usize,
         shape: BorderShape,
     },
+    /// PdfCraft JA: give a comment a line style, a dash pattern or a cloud (docs/my-fork/line-styles.md).
+    LineStyleAnnotation {
+        page: usize,
+        index: usize,
+        style: crate::LineStyle,
+    },
     /// Comment properties ▸ General / note icon.
     SetAnnotationInfo {
         page: usize,
