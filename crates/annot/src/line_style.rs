@@ -255,7 +255,8 @@ fn fit_box(d: &mut Dict, shape: Option<[f64; 4]>, width: f64) {
             }
         }
         Some(b"Polygon") => {
-            let points: Vec<[f64; 2]> = numbers(d, b"Vertices").chunks_exact(2).map(|p| [p[0], p[1]]).collect();
+            let vertices = numbers(d, b"Vertices");
+            let points: Vec<[f64; 2]> = vertices.as_chunks::<2>().0.to_vec();
             if let Ok(rect) = polygon_rect(&points, width, cloud) {
                 d.set(b"Rect".to_vec(), num_array(&rect));
             }
@@ -324,7 +325,10 @@ pub(crate) fn apply_new(d: &mut Dict, style: LineStyle) {
 /// pattern of the five keeps its proportions, and a cloudy shape its size.
 pub(crate) fn follow_width(d: &mut Dict, old: f64, new: f64) {
     let style = style_at(d, old);
-    if let Some(pattern) = style.pattern()
+    // Only a pattern of the five is rescaled: another program's own dashes are kept as they are.
+    let dashes = d.get(b"BS").and_then(Object::as_dict).map(|bs| numbers(bs, b"D")).unwrap_or_default();
+    if drawn_as(style, &dashes, old)
+        && let Some(pattern) = style.pattern()
         && let Some(mut bs) = d.get(b"BS").and_then(Object::as_dict).cloned()
     {
         bs.set(b"D".to_vec(), num_array(&dash_lengths(pattern, new)));
