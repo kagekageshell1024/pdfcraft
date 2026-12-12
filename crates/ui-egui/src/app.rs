@@ -392,6 +392,7 @@ impl PdfCraftApp {
             #[cfg(target_os = "windows")]
             window_frame_for: None,
             print_intake: Default::default(),
+            crisp: Default::default(),
             startup_time: None,
             #[cfg(target_os = "macos")]
             metal_fullscreen: MetalFullscreen::default(),

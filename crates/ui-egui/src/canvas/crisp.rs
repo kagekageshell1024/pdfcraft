@@ -1,0 +1,209 @@
+//! PdfCraft JA: 文字と線をくっきり表示 (docs/my-fork/crisp-display.md).
+//!
+//! The edges of glyphs and thin lines are drawn as light greys by the renderer's anti-aliasing, which reads as
+//! blurred next to other viewers. The pictures the page view and the page thumbnails show are darkened with a gamma
+//! curve on R, G and B (`out = 255 × (in / 255)^γ`): white and black stay, the greys between them get darker, so edges
+//! tighten. Only what is shown on screen changes: the document, printing, print previews, snapshots and exported
+//! images never pass through here.
+//!
+//! The strength is kept in `crisp-display.json` in the settings folder, beside PdfCraft's own settings rather than in
+//! them, so upstream changes to the settings schema don't meet this fork's. The desktop app starts with the saved
+//! strength (Medium when none is saved); tests and the web start with it off.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use craft::ui::contract::Entry;
+use craft::ui::patterns::preferences::{RowKind, RowSpec};
+use egui::{Color32, ColorImage};
+
+use crate::PdfCraftApp;
+
+/// The settings file, in the settings folder.
+const SETTINGS_FILE: &str = "crisp-display.json";
+/// The Preferences row key (Appearance).
+pub(crate) const ROW: &str = "appearance.crisp";
+
+/// Japanese in a Japanese interface, English otherwise (the catalog has no entries for this fork's
+/// texts), as the tab menu's "Open in new window" does.
+fn text(ja: &'static str, en: &'static str) -> &'static str {
+    if crate::i18n::current().code() == "ja" { ja } else { en }
+}
+
+/// How strongly the screen pictures are darkened.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Crisp {
+    /// The pictures as the renderer drew them.
+    Off,
+    Light,
+    /// What a fresh install starts with.
+    #[default]
+    Medium,
+    Strong,
+}
+
+impl Crisp {
+    /// Every strength, in the order Preferences lists them.
+    pub(crate) const ALL: [Self; 4] = [Self::Off, Self::Light, Self::Medium, Self::Strong];
+
+    /// The curve's exponent.
+    fn gamma(self) -> f64 {
+        match self {
+            Self::Off => 1.0,
+            Self::Light => 1.3,
+            Self::Medium => 1.6,
+            Self::Strong => 2.0,
+        }
+    }
+
+    /// The id Preferences and the settings file know it by.
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Light => "light",
+            Self::Medium => "medium",
+            Self::Strong => "strong",
+        }
+    }
+
+    pub(crate) fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|level| level.id() == id)
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Off => text("オフ", "Off"),
+            Self::Light => text("弱", "Light"),
+            Self::Medium => text("中", "Medium"),
+            Self::Strong => text("強", "Strong"),
+        }
+    }
+
+    /// The 256-step table for this strength, made once, the first time the strength is used; `None` when off.
+    fn table(self) -> Option<&'static [u8; 256]> {
+        static LIGHT: OnceLock<[u8; 256]> = OnceLock::new();
+        static MEDIUM: OnceLock<[u8; 256]> = OnceLock::new();
+        static STRONG: OnceLock<[u8; 256]> = OnceLock::new();
+        let slot = match self {
+            Self::Off => return None,
+            Self::Light => &LIGHT,
+            Self::Medium => &MEDIUM,
+            Self::Strong => &STRONG,
+        };
+        Some(slot.get_or_init(|| curve(self.gamma())))
+    }
+}
+
+/// `255 × (v / 255)^gamma` for every byte `v`.
+fn curve(gamma: f64) -> [u8; 256] {
+    let mut table = [0u8; 256];
+    for (v, out) in (0u16..).zip(table.iter_mut()) {
+        *out = (255.0 * (f64::from(v) / 255.0).powf(gamma)).round().clamp(0.0, 255.0) as u8;
+    }
+    table
+}
+
+/// Darkens `image` (premultiplied RGBA, as rendered) by `level`. Opaque pixels go through the table as they are;
+/// a translucent pixel's colour is unmultiplied first and multiplied by its alpha again after, so it darkens like the
+/// opaque colour it stands for; transparent pixels and the alpha itself never change.
+pub(crate) fn sharpen(image: &mut ColorImage, level: Crisp) {
+    let Some(table) = level.table() else { return };
+    let at = |v: u8| table.get(usize::from(v)).copied().unwrap_or(v);
+    for px in &mut image.pixels {
+        let [r, g, b, a] = px.to_array();
+        *px = match a {
+            0 => continue,
+            255 => Color32::from_rgba_premultiplied(at(r), at(g), at(b), 255),
+            _ => {
+                let alpha = u16::from(a);
+                // A premultiplied channel is never above its alpha; one that is (a malformed picture) counts as full.
+                let unmultiplied = |v: u8| u8::try_from((u16::from(v).min(alpha) * 255 + alpha / 2) / alpha).unwrap_or(u8::MAX);
+                let multiplied = |v: u8| u8::try_from((u16::from(v) * alpha + 127) / 255).unwrap_or(a);
+                let darken = |v: u8| multiplied(at(unmultiplied(v)));
+                Color32::from_rgba_premultiplied(darken(r), darken(g), darken(b), a)
+            }
+        };
+    }
+}
+
+/// The app's side: the strength, and where it is saved.
+pub(crate) struct CrispDisplay {
+    /// Off until the desktop app reads the saved strength, so tests and the web see the pictures as rendered.
+    pub level: Crisp,
+    /// Where the strength is saved; `None`: not saved (tests, the web).
+    settings: Option<PathBuf>,
+}
+
+impl Default for CrispDisplay {
+    fn default() -> Self {
+        Self { level: Crisp::Off, settings: None }
+    }
+}
+
+/// What the settings file holds.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Saved {
+    level: Crisp,
+}
+
+/// Where the strength is kept: beside PdfCraft's own settings, in the settings folder.
+#[cfg(not(target_arch = "wasm32"))]
+fn settings_file() -> Option<PathBuf> {
+    crate::settings::resolution().dir.clone().map(|dir| dir.join(SETTINGS_FILE))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn settings_file() -> Option<PathBuf> {
+    // The web keeps no files, and its pictures stay as rendered.
+    let _ = SETTINGS_FILE;
+    None
+}
+
+/// The strength saved at `path`; Medium when none is saved or it can't be read.
+fn read_level(path: &Path) -> Crisp {
+    fs::read(path).ok().and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok()).map(|saved| saved.level).unwrap_or_default()
+}
+
+/// The Preferences row for `level` (Appearance); not shown on the web.
+pub(crate) fn pref_row(level: Crisp) -> RowSpec<'static> {
+    let entries: Vec<Entry> = Crisp::ALL.into_iter().map(|l| Entry::new(l.id(), l.label())).collect();
+    RowSpec::new(ROW, text("文字と線をくっきり表示", "Crisp text and lines"), RowKind::choice(level.id(), entries))
+        .help(text(
+            "画面に表示するページの文字や細い線の縁を濃くして、くっきり見せます。PDFの中身・印刷・スナップショットは変わりません。",
+            "Darkens the light grey edges of text and thin lines on screen. The document, printing and snapshots don't change.",
+        ))
+        .visible(cfg!(not(target_arch = "wasm32")))
+}
+
+impl PdfCraftApp {
+    /// The desktop app: show pages with the saved strength (Medium when none is saved) and save changes to it.
+    pub fn load_crisp_display(&mut self) {
+        let Some(path) = settings_file() else { return };
+        self.crisp = CrispDisplay { level: read_level(&path), settings: Some(path) };
+    }
+
+    /// Preferences: show pages with `level` and save it. Every page picture names its strength in its revision, so the
+    /// pages on screen are drawn again, the old pictures staying until the new ones arrive.
+    pub(crate) fn set_crisp_display(&mut self, level: Crisp) {
+        if level == self.crisp.level {
+            return;
+        }
+        self.crisp.level = level;
+        if let Some(path) = &self.crisp.settings {
+            let saved = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| {
+                let json = serde_json::to_vec_pretty(&Saved { level }).map_err(std::io::Error::other)?;
+                fs::write(path, json)
+            });
+            if let Err(error) = saved {
+                log::warn!("could not save the crisp display setting: {error}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "crisp_tests.rs"]
+mod tests;

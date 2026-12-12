@@ -265,6 +265,8 @@ struct PrefsDraft {
     javascript: bool,
     /// PdfCraft JA: the "PdfCraftに出力" printer's intake (Windows).
     print_intake: crate::print_intake::IntakePrefs,
+    /// PdfCraft JA: 文字と線をくっきり表示.
+    crisp: crate::canvas::crisp::Crisp,
 }
 
 impl PrefsDraft {
@@ -306,6 +308,7 @@ impl PrefsDraft {
             date_language: app.session.date_language().map(str::to_string),
             javascript: app.session.javascript(),
             print_intake: app.print_intake.prefs().clone(),
+            crisp: app.crisp.level,
         }
     }
 
@@ -352,6 +355,7 @@ impl PrefsDraft {
             date_language: engine.date_language().map(str::to_string),
             javascript: engine.javascript(),
             print_intake: Default::default(),
+            crisp: Default::default(),
         }
     }
 }
@@ -680,6 +684,11 @@ impl PreferencesModel for Prefs<'_> {
             ("general.title_bar", PrefValue::Bool(v)) => d.system_title_bar = v,
             (crate::print_intake::ROW_ENABLED, PrefValue::Bool(v)) => d.print_intake.enabled = v,
             (crate::print_intake::ROW_FOLDER, PrefValue::Text(v)) => d.print_intake.folder = v,
+            (crate::canvas::crisp::ROW, PrefValue::Choice(id)) => {
+                if let Some(level) = crate::canvas::crisp::Crisp::from_id(&id) {
+                    d.crisp = level;
+                }
+            }
             ("appearance.edge_shadows", PrefValue::Bool(v)) => d.show_page_edge_shadows = v,
             ("view.form_reminder", PrefValue::Bool(v)) => d.show_form_field_reminder = v,
             ("appearance.highlight_fields", PrefValue::Bool(v)) => d.highlight_fields = v,
@@ -824,6 +833,7 @@ impl PreferencesModel for Prefs<'_> {
             "appearance" => {
                 *self.selection = SelectionChange::default();
                 d.show_page_edge_shadows = fresh.show_page_edge_shadows;
+                d.crisp = fresh.crisp;
                 d.reading_colors = fresh.reading_colors;
                 d.custom_reading_colors = fresh.custom_reading_colors;
                 d.highlight_fields = fresh.highlight_fields;
@@ -930,6 +940,7 @@ impl PreferencesDraft for Prefs<'_> {
             self.app.applied_title_bar = Some(title_bar);
         }
         self.app.show_page_edge_shadows = d.show_page_edge_shadows;
+        self.app.set_crisp_display(d.crisp);
         self.app.set_reading_colors(d.reading_colors);
         self.app.default_mode = d.default_mode;
         self.app.view_defaults = d.view_defaults;
@@ -1053,6 +1064,7 @@ impl Prefs<'_> {
                 .enabled(custom),
         ];
         let display = vec![
+            crate::canvas::crisp::pref_row(d.crisp),
             RowSpec::new("appearance.edge_shadows", tl!("Show Page Edge Shadows"), RowKind::Bool(d.show_page_edge_shadows)),
             RowSpec::new("appearance.highlight_fields", tl!("Highlight fields"), RowKind::Bool(d.highlight_fields)),
         ];

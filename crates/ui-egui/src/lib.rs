@@ -487,6 +487,8 @@ pub struct PdfCraftApp {
     pub(crate) window_frame_for: Option<(craft::window::policy::TitleBarPref, bool)>,
     /// PdfCraft JA: printed PDFs to open (`print_intake`); off until the desktop app starts it.
     pub(crate) print_intake: print_intake::PrintIntake,
+    /// PdfCraft JA: 文字と線をくっきり表示 (`canvas::crisp`); off until the desktop app reads the saved strength.
+    pub(crate) crisp: canvas::crisp::CrispDisplay,
     /// Native launch time, consumed after the first UI pass for startup diagnostics.
     pub startup_time: Option<std::time::Instant>,
     #[cfg(target_os = "macos")]

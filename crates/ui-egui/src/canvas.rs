@@ -33,6 +33,7 @@ use crate::{PdfCraftApp, QuickTool, RightPanel, comments};
 mod area;
 pub(crate) mod bars;
 mod cache;
+pub(crate) mod crisp;
 pub(super) mod crop;
 mod find;
 pub(super) mod image_pick;
@@ -1727,7 +1728,8 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
     let unobstructed = !app.modal_open() && !app.palette_open;
     if app.views[index].organize {
         let invert_middle = app.navigation_options().invert_middle;
-        organize_grid(&mut app.views[index], doc, &mut organize::GridCx { ui, session: &app.session, zoom: &mut app.organize_zoom, invert_middle });
+        let mut cx = organize::GridCx { ui, session: &app.session, zoom: &mut app.organize_zoom, invert_middle, crisp: app.crisp.level };
+        organize_grid(&mut app.views[index], doc, &mut cx);
         return None;
     }
     // The room under the notice bars, inside the rect the caller gave.
@@ -1884,7 +1886,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
         find_marks: &find_marks,
         table_preview: table_preview.as_ref(),
     };
-    let source = DocPages::new(&app.session, doc_id).rotated(state.rotation).revisions(revisions).reports(reports);
+    let source = DocPages::new(&app.session, doc_id).rotated(state.rotation).revisions(revisions).reports(reports).crisp(app.crisp.level);
     // A modal over the pages blocks the canvas's keys and presses in the framework, so the view needs no gate here.
     // Scope each tab's PageView by its view key so per-canvas gestures (like middle-button autoscroll) stay tab-local.
     let mut callbacks = PageCallbacks { session, momentary, cx: &cx, out: &mut body_out, parts: None, field_arrived: false };

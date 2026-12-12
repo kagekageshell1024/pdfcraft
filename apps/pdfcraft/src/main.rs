@@ -726,6 +726,8 @@ fn app_creator<'a>(
         let settings = pdfcraft_ui_egui::settings::open();
         app.apply_settings(settings.get());
         app.attach_settings(settings);
+        // PdfCraft JA: 文字と線をくっきり表示, at the saved strength.
+        app.load_crisp_display();
         #[cfg(target_os = "windows")]
         if let Some(window) = cc.winit_window() {
             window_placement::restore(window, cc.storage, cc.egui_ctx.zoom_factor());
