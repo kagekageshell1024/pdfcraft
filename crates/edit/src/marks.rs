@@ -1,32 +1,57 @@
-use pdfcraft_fonts::shaped_text::{Piece, ShapedFonts, clusters, first_undrawable_in_line, is_thai, thai_message, thai_pieces};
+use pdfcraft_fonts::japanese::{JapaneseStyle, japanese_fallback};
+use pdfcraft_fonts::shaped_text::{
+    Piece, ShapedFonts, clusters, fallback_pieces_with, fallback_width_with, first_undrawable_with, is_thai, thai_message,
+};
 
 use super::{Dict, Document, EditError, Object, Rgb, added};
 
-/// The Thai of a header, footer or text watermark, drawn from the Thai face as Add text draws it:
-/// Type 3 fonts added to the document once and to each page the mark goes on, beside the page
-/// font that draws the rest.
+/// The Thai and (PdfCraft JA) the Japanese of a header, footer or text watermark, drawn from the
+/// Thai and Japanese faces as Add text draws them: Type 3 fonts added to the document once and to
+/// each page the mark goes on, beside the page font that draws the rest.
 #[derive(Default)]
 pub(crate) struct MarkText {
     shaped: ShapedFonts,
     /// The fonts, by the resource names the marked pages give them.
     fonts: Dict,
+    /// The Japanese face's style, beside the mark's standard face.
+    japanese: Option<JapaneseStyle>,
+}
+
+/// Whether `line` has characters the standard fonts can't draw that the Thai or (in `japanese`'s
+/// style) the Japanese face draws.
+fn needs_faces(line: &str, japanese: Option<JapaneseStyle>) -> bool {
+    line.chars().any(|c| is_thai(c) || japanese.is_some_and(|style| japanese_fallback(c, style)))
+}
+
+/// The first character of `line` a mark drawn beside the Japanese face in `style` can't draw: one
+/// neither the standard fonts nor the Thai or Japanese face has, or a `\r`, which would be drawn.
+pub(crate) fn first_undrawable_mark_line(line: &str, style: JapaneseStyle) -> Option<char> {
+    line.chars().find(|c| *c == '\r').or_else(|| first_undrawable_with(line, style))
 }
 
 impl MarkText {
-    /// The fonts for the Thai in `lines` (every line the mark draws, on any page), named so that
-    /// none of `pages` (of `all`) has the name already. Thai this build can't draw (it has no Thai
-    /// face, or the face lacks a character) is refused, saying what to do.
+    /// The fonts for the Thai and Japanese in `lines` (every line the mark draws, on any page),
+    /// named so that none of `pages` (of `all`) has the name already. Thai this build can't draw
+    /// (it has no Thai face, or the face lacks a character) is refused, saying what to do.
     pub(crate) fn new<'a>(
         doc: &mut Document,
         all: &[pdfcraft_model::Page],
         pages: &[usize],
         lines: impl IntoIterator<Item = &'a str>,
+        japanese: Option<JapaneseStyle>,
     ) -> Result<Self, EditError> {
-        let thai = |line: &str| thai_pieces(line).map_err(|e| EditError::Invalid(thai_message(e, line)));
-        let pieces = lines.into_iter().filter(|l| l.chars().any(is_thai)).map(thai).collect::<Result<Vec<_>, _>>()?;
+        let shape = |line: &str| {
+            fallback_pieces_with(line, true, false, japanese).map_err(|e| {
+                let why = if line.chars().any(is_thai) { thai_message(e, line) } else { format!("the Japanese font can't show \"{line}\"") };
+                EditError::Invalid(why)
+            })
+        };
+        let lines: Vec<&str> = lines.into_iter().filter(|l| needs_faces(l, japanese)).collect();
+        let pieces = lines.iter().map(|l| shape(l)).collect::<Result<Vec<_>, _>>()?;
         if pieces.is_empty() {
-            return Ok(Self::default());
+            return Ok(Self { japanese, ..Self::default() });
         }
+        let ja = lines.iter().any(|l| l.chars().any(|c| japanese.is_some_and(|style| japanese_fallback(c, style))));
         let mut taken = Dict::new();
         for page in pages.iter().filter_map(|&i| all.get(i)) {
             for (name, font) in crate::place::page_fonts(doc, page).iter() {
@@ -34,12 +59,19 @@ impl MarkText {
             }
         }
         let mut fonts = Dict::new();
+        let prefix = if ja { "PCJa" } else { "PCTh" };
         let shaped =
-            ShapedFonts::new(clusters(pieces.iter().map(Vec::as_slice)), pdfcraft_fonts::shaped_glyph, &taken, &mut fonts, "PCTh", &mut |o| {
+            ShapedFonts::new(clusters(pieces.iter().map(Vec::as_slice)), pdfcraft_fonts::shaped_glyph, &taken, &mut fonts, prefix, &mut |o| {
                 Object::Ref(doc.add(o))
             })
             .map_err(|(e, c)| EditError::Invalid(thai_message(e, &c.text)))?;
-        Ok(Self { shaped, fonts })
+        Ok(Self { shaped, fonts, japanese })
+    }
+
+    /// The width of `line` at `size` as [`MarkText::show`] draws it, the standard face's text
+    /// measured by `standard`.
+    pub(crate) fn width(&self, line: &str, size: f64, standard: impl Fn(&str, f64) -> f64) -> f64 {
+        fallback_width_with(line, size, true, false, self.japanese, standard)
     }
 
     /// Show `line` inside `BT … ET` from `x` on baseline `y` at `size`: its Thai from the fonts,
@@ -58,7 +90,11 @@ impl MarkText {
     ) {
         let plain = || vec![Piece::Latin(line.into())];
         // `new` shaped every line drawn, so this shapes.
-        let pieces = if self.fonts.is_empty() || !line.chars().any(is_thai) { plain() } else { thai_pieces(line).unwrap_or_else(|_| plain()) };
+        let pieces = if self.fonts.is_empty() || !needs_faces(line, self.japanese) {
+            plain()
+        } else {
+            fallback_pieces_with(line, true, false, self.japanese).unwrap_or_else(|_| plain())
+        };
         self.shaped.show_line(out, &pieces, x, y, size, latin, pdfcraft_fonts::win_ansi, width, current);
     }
 
@@ -141,7 +177,13 @@ impl HeaderFooter {
     /// `expand`'s output is, covers every page (and a `\r` that would be drawn is refused too).
     /// The dialog asks this too, so its preview never offers text that applying refuses (#2013).
     pub fn first_undrawable(&self) -> Option<char> {
-        self.text.iter().flat_map(|t| t.lines()).find_map(first_undrawable_in_line)
+        let style = self.japanese();
+        self.text.iter().flat_map(|t| t.lines()).find_map(|l| first_undrawable_mark_line(l, style))
+    }
+
+    /// PdfCraft JA: the Japanese face drawn beside the chosen standard face (Mincho beside Times).
+    pub(crate) fn japanese(&self) -> JapaneseStyle {
+        JapaneseStyle::for_base_font(self.font.base_font(false, false))
     }
 
     /// The room the header and the footer take at the top and the bottom of a page, in points:
@@ -375,7 +417,8 @@ impl Watermark {
     pub fn first_undrawable(&self) -> Option<char> {
         match self.source {
             Some(_) => None,
-            None => self.text.trim().lines().find_map(first_undrawable_in_line),
+            // PdfCraft JA: a text watermark is Helvetica, so its Japanese is Gothic.
+            None => self.text.trim().lines().find_map(|l| first_undrawable_mark_line(l, JapaneseStyle::Gothic)),
         }
     }
 }
