@@ -86,7 +86,7 @@ fn app_id() -> &'static str {
 }
 
 fn app_title() -> &'static str {
-    if is_nightly() { "PdfCraft Nightly" } else { "PdfCraft" }
+    if is_nightly() { "PdfCraft Nightly" } else { "PdfCraft JA" }
 }
 
 fn app_icon_png() -> &'static [u8] {
@@ -742,7 +742,9 @@ fn app_creator<'a>(
             }
             set_taskbar_icon(window);
         }
-        app.set_startup_update_check(!is_nightly());
+        // A personal fork: the releases the check finds are upstream's, without this fork's
+        // changes, so it never asks at start (Help ▸ Check for updates still can).
+        app.set_startup_update_check(false);
         app.printer_source = Some(pdfcraft_ui_egui::system_printers());
         app.two_sided_source = Some(pdfcraft_ui_egui::system_two_sided());
         app.os_key_store_ids = cfg!(any(target_os = "macos", target_os = "windows"));
@@ -1135,7 +1137,7 @@ mod nightly_bootstrap_tests {
     fn stable_defaults_and_nightly_version_line() {
         assert!(!is_nightly());
         assert_eq!(app_id(), APP_ID);
-        assert_eq!(app_title(), "PdfCraft");
+        assert_eq!(app_title(), "PdfCraft JA");
         assert_eq!(app_icon_png(), APP_ICON_PNG);
         assert!(!built_version().is_empty());
         assert_eq!(nightly_version_line(), format!("PdfCraft {} (nightly-v1)", built_version()));

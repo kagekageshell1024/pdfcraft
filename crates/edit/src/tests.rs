@@ -8626,9 +8626,10 @@ fn thai_headers_footers_and_watermarks_are_drawn_from_the_thai_face() {
 fn page_text_the_standard_fonts_cant_draw_is_refused() {
     let mut doc = fixture();
     let before: Vec<Vec<String>> = (0..3).map(|p| streams(&reopen(&doc), p)).collect();
-    let text = AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: "日本語のテキスト".into(), ..AddedText::default() };
+    // Hangul: Japanese is drawn from the craft-fonts Japanese face where it has the characters.
+    let text = AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: "한국어 텍스트".into(), ..AddedText::default() };
     let err = add_content(&mut doc, 0, &Content::Text(text)).unwrap_err().to_string();
-    assert!(err.contains("\"日\" (U+65E5)"), "{err}");
+    assert!(err.contains("\"한\" (U+D55C)"), "{err}");
     let hf = HeaderFooter {
         text: ["Ελληνικά".into(), String::new(), String::new(), String::new(), String::new(), String::new()],
         ..HeaderFooter::default()
@@ -8643,8 +8644,8 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
     add_content(&mut doc, 0, &Content::Text(text.clone())).unwrap();
     // Retyping existing text is refused the same way, and the whole document is left as it was.
     let saved = write_incremental(&doc, &SaveOptions::default()).unwrap();
-    let retyped = AddedText { text: "Café 中".into(), ..text.clone() };
-    assert!(update_content(&mut doc, 0, 0, &Content::Text(retyped)).unwrap_err().to_string().contains("U+4E2D"));
+    let retyped = AddedText { text: "Café 한".into(), ..text.clone() };
+    assert!(update_content(&mut doc, 0, 0, &Content::Text(retyped)).unwrap_err().to_string().contains("U+D55C"));
     assert_eq!(write_incremental(&doc, &SaveOptions::default()).unwrap(), saved, "a refused update changes nothing");
     // A carriage return is checked where it would be drawn: added text splits on LF only, so
     // CRLF would leave a `?`; headers and watermarks split CRLF into lines, but not a lone CR.
@@ -8661,13 +8662,13 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
     let arabic = |text: &str| AddedText { rect: [72.0, 600.0, 300.0, 700.0], text: text.into(), ..AddedText::default() };
     // U+061C is in the Arabic block but is a direction mark that's dropped, not shaped: it never
     // makes text drawable, nor (with the face) undrawable.
-    assert!(add_content(&mut doc, 0, &Content::Text(arabic("\u{061C}中"))).is_err());
+    assert!(add_content(&mut doc, 0, &Content::Text(arabic("\u{061C}한"))).is_err());
     if pdfcraft_fonts::arabic_has('م') {
         add_content(&mut doc, 0, &Content::Text(arabic("مرحبا Hello"))).unwrap();
         add_content(&mut doc, 0, &Content::Text(arabic("\u{061C}Hello"))).unwrap();
-        for text in ["مرحبا 中", "\u{061C}中"] {
+        for text in ["مرحبا 한", "\u{061C}한"] {
             let err = add_content(&mut doc, 0, &Content::Text(arabic(text))).unwrap_err().to_string();
-            assert!(err.contains("U+4E2D"), "{text:?}: {err}");
+            assert!(err.contains("U+D55C"), "{text:?}: {err}");
         }
     } else {
         // #403's own refusal says what's missing; the Add-text editor still keeps the draft.
@@ -8678,8 +8679,8 @@ fn page_text_the_standard_fonts_cant_draw_is_refused() {
         // the standard font would write as `?`.
         let n = list_added(&doc).iter().filter(|a| a.page == 0).count();
         add_content(&mut doc, 0, &Content::Text(arabic("x"))).unwrap();
-        let err = update_content(&mut doc, 0, n, &Content::Text(arabic("ب中"))).unwrap_err().to_string();
-        assert!(err.contains("U+4E2D"), "{err}");
+        let err = update_content(&mut doc, 0, n, &Content::Text(arabic("ب한"))).unwrap_err().to_string();
+        assert!(err.contains("U+D55C"), "{err}");
         update_content(&mut doc, 0, n, &Content::Text(arabic("ب"))).unwrap();
     }
 }
@@ -9149,6 +9150,62 @@ fn hostile_form_xobjects_are_read_once() {
     assert!(images::reading_images(&doc, 0).unwrap().is_empty());
 }
 
+/// The font families of the Type 3 fonts an added item drew its shaped text with.
+fn shaped_families(doc: &Document, page: usize) -> Vec<String> {
+    let p = &pdfcraft_model::pages(doc)[page];
+    let Some(res) = p.dict.get(b"Resources").map(|r| doc.resolve(r)) else { return vec![] };
+    let Some(fonts) = res.as_dict().and_then(|r| r.get(b"Font")).map(|f| doc.resolve(f)) else { return vec![] };
+    let fonts = fonts.as_dict().cloned().unwrap_or_default();
+    fonts
+        .iter()
+        .filter(|(k, _)| k.starts_with(b"PCAr"))
+        .filter_map(|(_, f)| doc.resolve(f).as_dict().and_then(|f| f.get(b"FontDescriptor").map(|d| doc.resolve(d))))
+        .filter_map(|d| d.as_dict().and_then(|d| d.get(b"FontFamily")).and_then(|f| f.as_string()).map(|s| s.to_text()))
+        .collect()
+}
+
+/// Add text draws Japanese from the craft-fonts Japanese face (Gothic beside Helvetica, Mincho
+/// beside Times) instead of refusing it, keeps it through a reopen, and wraps it between
+/// characters without closing punctuation at a row's start. Hangul, which the face lacks, is
+/// still refused. Without craft-fonts, Japanese is refused as before.
+#[test]
+fn added_japanese_text_is_drawn_from_the_japanese_face() {
+    let mut doc = fixture();
+    let t = AddedText {
+        rect: [20.0, 100.0, 250.0, 300.0], text: "梁の断面を確認、RC梁 B×D=400×700 です。".into(), size: 12.0, ..AddedText::default()
+    };
+    if pdfcraft_fonts::document_japanese_font().is_none() {
+        assert_eq!(first_undrawable(&t), Some('梁'));
+        let before = list_added(&doc);
+        assert!(add_content(&mut doc, 0, &Content::Text(t)).is_err());
+        assert_eq!(list_added(&doc), before);
+        return;
+    }
+    assert_eq!(first_undrawable(&t), None);
+    add_content(&mut doc, 0, &Content::Text(t.clone())).unwrap();
+    let reopened = reopen(&doc);
+    assert_eq!(list_added(&reopened)[0].content, Content::Text(AddedText { rect: super::added::text_rect(&t), ..t.clone() }));
+    let families = shaped_families(&reopened, 0);
+    assert!(!families.is_empty() && families.iter().all(|f| f.contains("Gothic")), "{families:?}");
+    // Copy and search get the typed text back.
+    let stream = added_stream(&reopened, 0).expect("the added item's stream");
+    let typed: String = "梁の断面を確認".encode_utf16().map(|u| format!("{u:04X}")).collect();
+    assert!(stream.contains(&typed), "{stream}");
+    // Times takes the Mincho face.
+    let mut times = fixture();
+    add_content(&mut times, 0, &Content::Text(AddedText { family: Family::Times, ..t.clone() })).unwrap();
+    let families = shaped_families(&reopen(&times), 0);
+    assert!(!families.is_empty() && families.iter().all(|f| f.contains("Mincho")), "{families:?}");
+    // Rows break between characters, never before closing punctuation, and keep every character.
+    let text = "構造計算書の内容を確認し、梁の断面と配筋を修正してください。";
+    let rows = super::added::lines(&AddedText { rect: [0.0, 0.0, 70.0, 400.0], text: text.into(), ..t.clone() });
+    assert!(rows.len() > 2, "{rows:?}");
+    assert_eq!(rows.concat(), text, "nothing is lost or added between the rows");
+    assert!(rows.iter().skip(1).all(|r| !r.starts_with(['、', '。'])), "{rows:?}");
+    // What the face lacks is still refused.
+    assert_eq!(first_undrawable(&AddedText { text: "梁 한".into(), ..t }), Some('한'));
+}
+
 #[test]
 fn added_thai_text_wraps_clusters_and_survives_reopen() {
     let mut doc = fixture();
@@ -9171,7 +9228,7 @@ fn added_thai_text_wraps_clusters_and_survives_reopen() {
     assert_eq!(super::added::lines(&narrow), ["กิ่", "กิ่", "กิ่"]);
     update_content(&mut doc, 0, 0, &Content::Text(AddedText { text: "แก้ไข น้ำ".into(), ..t.clone() })).unwrap();
     assert!(!own(&doc, 0).is_empty());
-    let bad = Content::Text(AddedText { text: "ไทย 日".into(), ..t });
+    let bad = Content::Text(AddedText { text: "ไทย 한".into(), ..t });
     let before = list_added(&doc);
     assert!(update_content(&mut doc, 0, 0, &bad).is_err());
     assert_eq!(list_added(&doc), before);

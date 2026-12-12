@@ -1,3 +1,5 @@
+use pdfcraft_fonts::japanese::{JapaneseStyle, japanese_fallback};
+
 use super::types::{AddedImage, AddedText};
 use super::{
     Content, Document, EditError, GlyphError, Level, ObjRef, Object, ParagraphBidiInfo, ShapedScript, shape_arabic, shape_hebrew, shape_thai,
@@ -38,8 +40,10 @@ pub(super) fn wrapped(t: &AddedText) -> Vec<(String, bool, usize)> {
     for (index, para) in t.text.split('\n').enumerate() {
         // Arabic or Hebrew: laid out with the bidirectional algorithm and shaped.
         let rtl_script = para.chars().any(|c| is_arabic(c) || is_hebrew(c));
-        let thai = para.chars().any(is_thai);
-        if thai
+        // Japanese drawn from the Japanese face breaks between characters, as Thai does between
+        // the words the dictionary finds (`crate::linebreak` keeps kinsoku for both).
+        let unspaced = para.chars().any(|c| is_thai(c) || japanese_char(t, c));
+        if unspaced
             && !rtl_script
             && let Ok(lines) = thai_lines(t, para, width)
         {
@@ -51,7 +55,7 @@ pub(super) fn wrapped(t: &AddedText) -> Vec<(String, bool, usize)> {
         // sum of its words' and shaping stays linear in the paragraph's length. The space is the
         // paragraph's; a space between Latin words is drawn in the item's font, a few hundredths
         // of an em apart.
-        let measure = |s: &str| if rtl_script || thai { shaped_width(t, s, rtl) } else { latin_width(t, s) };
+        let measure = |s: &str| if rtl_script || unspaced { shaped_width(t, s, rtl) } else { latin_width(t, s) };
         let space = measure(" ");
         let (mut line, mut line_w) = (String::new(), 0.0);
         // Widths add up (the standard-14 widths have no kerning), so each word is measured once
@@ -177,6 +181,29 @@ fn thai_words(atoms: Vec<(String, f64)>) -> Vec<Vec<(String, f64)>> {
 
 pub(super) use pdfcraft_fonts::shaped_text::{Piece, is_thai};
 
+/// The craft-fonts Japanese face that goes with an item's standard font, as text boxes pair them:
+/// Mincho beside Times, bold Gothic beside a bold face, Gothic otherwise.
+fn japanese_style(t: &AddedText) -> JapaneseStyle {
+    JapaneseStyle::for_base_font(t.family.base_font(t.bold, false))
+}
+
+/// Whether `t` draws `c` from the craft-fonts Japanese face: a character neither the standard fonts
+/// nor the bundled Inter face draw (kana, kanji, full-width forms) that the face has. Greek and
+/// Cyrillic stay with Inter as before. False without the face, so such text stays undrawable in a
+/// build without craft-fonts.
+pub(super) fn japanese_char(t: &AddedText, c: char) -> bool {
+    japanese_fallback(c, japanese_style(t)) && !pdfcraft_fonts::latin_has(c)
+}
+
+/// The shaped script of `t`'s Japanese face.
+fn japanese_script(t: &AddedText) -> ShapedScript {
+    match japanese_style(t) {
+        JapaneseStyle::Gothic => ShapedScript::Japanese,
+        JapaneseStyle::GothicBold => ShapedScript::JapaneseBold,
+        JapaneseStyle::Mincho => ShapedScript::JapaneseMincho,
+    }
+}
+
 /// Arabic letters, marks, digits and punctuation: an item with any of them is shaped with the
 /// craft-fonts Arabic face.
 pub(super) fn is_arabic(c: char) -> bool {
@@ -213,6 +240,11 @@ pub fn first_undrawable(t: &AddedText) -> Option<char> {
             return Some(c);
         }
         let rest = AddedText { text: t.text.chars().filter(|c| !is_thai(*c)).collect(), ..t.clone() };
+        return first_undrawable(&rest);
+    }
+    // Japanese the Japanese face draws; what it lacks is left to the checks below.
+    if t.text.chars().any(|c| japanese_char(t, c)) {
+        let rest = AddedText { text: t.text.chars().filter(|c| !japanese_char(t, *c)).collect(), ..t.clone() };
         return first_undrawable(&rest);
     }
     // Arabic or Hebrew that nothing can draw: there's no face, or the face lacks it.
@@ -294,6 +326,8 @@ pub(super) fn shaped_layout(t: &AddedText, line: &str, rtl: bool) -> Result<(Vec
             let after_hebrew = segments.last().is_some_and(|(kind, _)| *kind == Some(ShapedScript::Hebrew));
             let script = if is_thai(c) {
                 Some(ShapedScript::Thai)
+            } else if japanese_char(t, c) {
+                Some(japanese_script(t))
             } else if is_hebrew(c) || (run_rtl && after_hebrew && !c.is_alphanumeric() && pdfcraft_fonts::hebrew_has(c)) {
                 Some(ShapedScript::Hebrew)
             } else if is_arabic(c) || (run_rtl && !c.is_alphanumeric() && pdfcraft_fonts::arabic_has(c)) {
@@ -319,9 +353,8 @@ pub(super) fn shaped_layout(t: &AddedText, line: &str, rtl: bool) -> Result<(Vec
                     ShapedScript::Latin => {
                         pdfcraft_fonts::shape_latin(&s).map_err(|e| EditError::Invalid(pdfcraft_fonts::shaped_text::latin_message(e, &s)))?
                     }
-                    // Not a script this layout splits out (text boxes only).
                     ShapedScript::Japanese | ShapedScript::JapaneseBold | ShapedScript::JapaneseMincho => {
-                        return Err(EditError::Invalid(format!("the Japanese font can't show \"{s}\"")));
+                        pdfcraft_fonts::shape_japanese(&s, japanese_style(t)).map_err(|e| japanese_error(e, &s))?
                     }
                 };
                 Piece::Shaped(shaped)
@@ -364,6 +397,16 @@ pub(super) fn hebrew_error(e: GlyphError, text: &str) -> EditError {
 
 pub(super) fn thai_error(e: GlyphError, text: &str) -> EditError {
     EditError::Invalid(pdfcraft_fonts::shaped_text::thai_message(e, text))
+}
+
+pub(super) fn japanese_error(e: GlyphError, text: &str) -> EditError {
+    EditError::Invalid(match e {
+        GlyphError::NoFont => "Japanese text needs PdfCraft's Japanese font, which this build doesn't include \
+                               (to build it in, set CRAFT_FONTS_DIR to a craft-fonts checkout that has a Jpan face)"
+            .into(),
+        GlyphError::Missing => format!("the Japanese font can't show \"{text}\""),
+        GlyphError::TooComplex => format!("the Japanese font's glyphs for \"{text}\" are too complex"),
+    })
 }
 
 /// The box a text item occupies (height from its lines).
