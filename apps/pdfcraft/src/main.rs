@@ -740,6 +740,8 @@ fn app_creator<'a>(
             // whichever frame the window starts with, and the app runs it only while it draws the frame, so
             // Use system title bar switches both ways without a restart.
             app.window_frame = window_frame::guard(window, integrated);
+            // PdfCraft JA: open what is printed to the "PdfCraftに出力" printer.
+            app.start_print_intake();
             set_taskbar_icon(window);
         }
         // A personal fork: the releases the check finds are upstream's, without this fork's

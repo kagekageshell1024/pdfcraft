@@ -101,6 +101,8 @@ pub(crate) mod credits_data;
 pub mod fonts;
 mod frame_guard;
 mod hooks;
+/// PdfCraft JA: the "PdfCraftに出力" printer's intake.
+mod print_intake;
 pub(crate) mod icons;
 pub(crate) mod notices;
 mod persist;
@@ -483,6 +485,8 @@ pub struct PdfCraftApp {
     /// frame for it: the guard runs only then, so the OS title bar a switch to Use system title bar asks for stays.
     #[cfg(target_os = "windows")]
     pub(crate) window_frame_for: Option<(craft::window::policy::TitleBarPref, bool)>,
+    /// PdfCraft JA: printed PDFs to open (`print_intake`); off until the desktop app starts it.
+    pub(crate) print_intake: print_intake::PrintIntake,
     /// Native launch time, consumed after the first UI pass for startup diagnostics.
     pub startup_time: Option<std::time::Instant>,
     #[cfg(target_os = "macos")]

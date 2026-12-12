@@ -84,6 +84,9 @@ sys-locale = "0.3"
 # Region ▸ Measurement system for the default Units, read from the registry without starting reg.exe;
 # where the pointer is while files are dragged over the window (winit doesn't say).
 winsafe = { version = "0.0.29", default-features = false, features = ["advapi", "user"] }
+# PdfCraft JA: the local time that names a printed PDF (`print_intake`). Already in the graph with
+# `clock` through the engine; the workspace entry is std-only.
+chrono = { workspace = true, features = ["clock"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 rfd = { workspace = true, features = ["file-handle-inner"] }

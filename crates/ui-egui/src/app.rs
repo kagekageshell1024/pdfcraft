@@ -391,6 +391,7 @@ impl PdfCraftApp {
             window_frame: None,
             #[cfg(target_os = "windows")]
             window_frame_for: None,
+            print_intake: Default::default(),
             startup_time: None,
             #[cfg(target_os = "macos")]
             metal_fullscreen: MetalFullscreen::default(),
@@ -889,6 +890,8 @@ impl PdfCraftApp {
         // Reload documents whose files a build rewrote (#431).
         #[cfg(not(target_arch = "wasm32"))]
         self.watch_files(ctx);
+        // PdfCraft JA: open what was printed to the "PdfCraftに出力" printer.
+        self.print_intake_pass(ctx);
         if self.host_dirty.is_some() {
             // An OCR review not yet accepted or rejected is work the page would lose, too.
             let dirty = self.work_at_risk();

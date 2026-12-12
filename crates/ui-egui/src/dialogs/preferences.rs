@@ -263,6 +263,8 @@ struct PrefsDraft {
     date_format: String,
     date_language: Option<String>,
     javascript: bool,
+    /// PdfCraft JA: the "PdfCraftに出力" printer's intake (Windows).
+    print_intake: crate::print_intake::IntakePrefs,
 }
 
 impl PrefsDraft {
@@ -303,6 +305,7 @@ impl PrefsDraft {
             date_format: app.session.date_format().to_string(),
             date_language: app.session.date_language().map(str::to_string),
             javascript: app.session.javascript(),
+            print_intake: app.print_intake.prefs().clone(),
         }
     }
 
@@ -348,6 +351,7 @@ impl PrefsDraft {
             date_format: engine.date_format().to_string(),
             date_language: engine.date_language().map(str::to_string),
             javascript: engine.javascript(),
+            print_intake: Default::default(),
         }
     }
 }
@@ -674,6 +678,8 @@ impl PreferencesModel for Prefs<'_> {
             ("general.secured_notice", PrefValue::Bool(v)) => d.show_secured_notice = v,
             ("general.recent", PrefValue::Int(v)) => d.recent_limit = usize::try_from(v).unwrap_or(0).min(crate::RECENT_FILES_MAX),
             ("general.title_bar", PrefValue::Bool(v)) => d.system_title_bar = v,
+            (crate::print_intake::ROW_ENABLED, PrefValue::Bool(v)) => d.print_intake.enabled = v,
+            (crate::print_intake::ROW_FOLDER, PrefValue::Text(v)) => d.print_intake.folder = v,
             ("appearance.edge_shadows", PrefValue::Bool(v)) => d.show_page_edge_shadows = v,
             ("view.form_reminder", PrefValue::Bool(v)) => d.show_form_field_reminder = v,
             ("appearance.highlight_fields", PrefValue::Bool(v)) => d.highlight_fields = v,
@@ -813,6 +819,7 @@ impl PreferencesModel for Prefs<'_> {
                 d.show_secured_notice = fresh.show_secured_notice;
                 d.recent_limit = fresh.recent_limit;
                 d.system_title_bar = fresh.system_title_bar;
+                d.print_intake = fresh.print_intake;
             }
             "appearance" => {
                 *self.selection = SelectionChange::default();
@@ -912,6 +919,7 @@ impl PreferencesDraft for Prefs<'_> {
         self.app.restore_last_view = d.restore_last_view;
         self.app.reload_changed_files = d.reload_changed_files;
         self.app.update_check_at_start = d.update_check_at_start;
+        self.app.set_print_intake_prefs(d.print_intake.clone());
         self.app.show_secured_notice = d.show_secured_notice;
         self.app.recent_limit = d.recent_limit;
         self.app.recent.truncate(d.recent_limit);
@@ -1022,6 +1030,7 @@ impl Prefs<'_> {
                 ))
                 .visible(self.app.system_title_bar_available(self.ctx)),
         );
+        rows.extend(crate::print_intake::pref_rows(&d.print_intake, self.app.print_intake.available()));
         PageSpec::new("general", tl!("General & Interface"), rows)
     }
 
