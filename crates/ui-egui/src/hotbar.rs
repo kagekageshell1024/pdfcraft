@@ -8,7 +8,7 @@ use craft::ui::contract::{Bind, Entry, Props as _, Show, Tracked};
 use craft::ui::docking::{DockGrid, PanelSpec};
 use craft::ui::form::SliderField;
 use craft::ui::pickers::Select;
-use craft::ui::rails::{DrawerGroup, DrawerKind, LastUsed, RailTool, SlotId, ToolRail, ToolSlot, ToolbarDrawer, apply_toolbar_edit};
+use craft::ui::rails::{DrawerGroup, DrawerKind, LastUsed, RailFooter, RailTool, SlotId, ToolRail, ToolSlot, ToolbarDrawer, apply_toolbar_edit};
 use craft::ui::runtime::env::UnitKind;
 use craft::ui::value_drag::SliderScale;
 use pdfcraft_engine::commands::{COMMANDS, command};
@@ -223,7 +223,7 @@ pub(crate) fn measure_rail(app: &mut PdfCraftApp, ui: &egui::Ui, width: f32) -> 
     if app.hotbar.drawer_open {
         rail = rail.editing();
     }
-    let height = rail.measure_rail(ui, width, |ui, _footer| footer_controls(ui, app)).y;
+    let height = rail.measure_rail(ui, width, |ui, footer| footer_controls(ui, app, footer)).y;
     keep_rail_model(app, model);
     height
 }
@@ -266,7 +266,7 @@ fn show_rail_over(app: &mut PdfCraftApp, ui: &mut egui::Ui, toolbar: &Tracked<Ve
     if editing {
         rail = rail.editing();
     }
-    let output = rail.show_rail(ui, |ui, _footer| footer_controls(ui, app));
+    let output = rail.show_rail(ui, |ui, footer| footer_controls(ui, app, footer));
     if let Some(next) = output.last_used {
         app.hotbar.last_used = next;
     }
@@ -324,12 +324,18 @@ fn selected_fill_text(app: &PdfCraftApp) -> Option<(usize, usize)> {
         .then_some((page, annotation))
 }
 
-/// The controls of the active tool under the rail's slots.
-fn footer_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp) {
-    match app.quick_tool {
+/// The controls of the active tool under the rail's slots: side by side, wrapping, in a rail of more than one
+/// column (a toolbar docked along the top or bottom), as [`RailFooter`] asks; one under another in a single column.
+fn footer_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp, footer: RailFooter) {
+    let controls = |ui: &mut egui::Ui, app: &mut PdfCraftApp| match app.quick_tool {
         QuickTool::Fill(FillTool::Text | FillTool::Date) => fill_text_controls(ui, app),
         QuickTool::Comment(tool) => comment_controls(ui, app, tool),
         _ => {}
+    };
+    if footer.columns > 1 {
+        ui.horizontal_wrapped(|ui| controls(ui, app));
+    } else {
+        controls(ui, app);
     }
 }
 
