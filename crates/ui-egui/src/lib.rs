@@ -101,12 +101,12 @@ pub(crate) mod credits_data;
 pub mod fonts;
 mod frame_guard;
 mod hooks;
-/// PdfCraft JA: the "PdfCraftに出力" printer's intake.
-mod print_intake;
 pub(crate) mod icons;
 pub(crate) mod notices;
 mod persist;
 mod platform;
+/// PdfCraft JA: the "PdfCraftに出力" printer's intake.
+mod print_intake;
 #[cfg(not(target_arch = "wasm32"))]
 mod script_dialog;
 mod snapshot_transparent;
