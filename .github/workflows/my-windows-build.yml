@@ -58,9 +58,14 @@ jobs:
           $env:CRAFT_I18N_REQUIRED = "1"
           cargo build --release -p pdfcraft
 
+      - name: exeの名前を pdfcraftJA.exe にする
+        shell: pwsh
+        # アプリは自分のexe名を使わない（設定の保存場所はアプリのIDで決まる）ので、名前だけ変える
+        run: Copy-Item target/release/pdfcraft.exe target/release/pdfcraftJA.exe -Force
+
       - name: できたexeを保存
         uses: actions/upload-artifact@v4
         with:
-          name: pdfcraft-windows-japanese
-          path: target/release/pdfcraft.exe
+          name: pdfcraftJA
+          path: target/release/pdfcraftJA.exe
           retention-days: 30
