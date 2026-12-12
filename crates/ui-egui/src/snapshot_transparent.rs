@@ -41,7 +41,7 @@ pub(crate) fn copied_message(w: u32, h: u32) -> String {
 /// Unpremultiplied `rgba` (premultiplied, as the renderer draws it) with white made transparent,
 /// in place: straight RGBA8, as the clipboard takes it.
 pub(crate) fn white_to_alpha(rgba: &mut [u8]) {
-    for p in rgba.chunks_exact_mut(4) {
+    for p in rgba.as_chunks_mut::<4>().0 {
         // The page under the area is opaque; a pixel that isn't is first composited over white,
         // which is what the snapshot shows.
         let a = u32::from(p[3]);
