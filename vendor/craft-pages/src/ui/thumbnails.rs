@@ -260,7 +260,7 @@ pub struct DocPage {
 
 impl DocPage {
     /// Page `page` of the document [`PageThumbnails::document`] names `document`.
-    pub fn new(document: impl std::hash::Hash, page: usize) -> Self {
+    pub fn new(document: impl std::hash::Hash + std::fmt::Debug, page: usize) -> Self {
         DocPage { document: Id::new(document).value(), page }
     }
 }
@@ -313,7 +313,7 @@ impl<'a> PageThumbnails<'a> {
     /// PdfCraft JA: names the document the pages belong to, so grids of different documents shown at once keep their
     /// pictures apart; grids of the same document share them.
     #[must_use]
-    pub fn document(mut self, document: impl std::hash::Hash) -> Self {
+    pub fn document(mut self, document: impl std::hash::Hash + std::fmt::Debug) -> Self {
         self.document = DocPage::new(document, 0).document;
         self
     }
