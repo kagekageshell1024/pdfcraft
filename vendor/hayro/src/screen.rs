@@ -16,7 +16,8 @@
 //! - Small outline glyphs are drawn a little bolder, by stroking their outline after filling it.
 //! - Outline glyphs are fitted to the screen's pixels (`hint`).
 //! - The grey edge pixels of small outline glyphs and of thin strokes are drawn darker (vello_cpu's coverage curve),
-//!   so thin letter strokes and thin lines get a dark core without growing.
+//!   so thin letter strokes and thin lines get a dark core without growing; the faint fringe of a thin stroke is drawn
+//!   fainter still, so its edges look sharper.
 
 use std::cell::Cell;
 
@@ -35,8 +36,9 @@ pub struct ScreenTuning {
     pub text_bold: f64,
     /// Fit outline glyphs to the screen's pixels (`hint`).
     pub hint_text: bool,
-    /// How much darker the edge pixels of small outline glyphs and of thin strokes are drawn: a pixel covered `a` (0
-    /// to 1) is painted as covered `a·(1 + k)/(1 + k·a)`; 0 draws them as they are.
+    /// How much darker the edge pixels of small outline glyphs and of thin strokes are drawn: a glyph's pixel covered
+    /// `a` (0 to 1) is painted as covered `a·(1 + k)/(1 + k·a)` ([`contrast_curve`]); a thin stroke's the same above
+    /// [`FRINGE`], fainter below it ([`line_curve`]); 0 draws them as they are.
     pub text_contrast: f64,
 }
 
@@ -52,6 +54,8 @@ const SNAP_UP_TO: f64 = 3.0;
 const SNAP_FROM: f64 = 8.0;
 /// Tallest glyph made bolder or darker, in screen pixels: larger text is already solid.
 const BOLD_UP_TO: f64 = 24.0;
+/// The coverage below which a thin stroke's pixel is its fringe, drawn fainter rather than darker ([`line_curve`]).
+const FRINGE: f64 = 0.25;
 
 thread_local! {
     static TUNING: Cell<Option<ScreenTuning>> = const { Cell::new(None) };
@@ -253,15 +257,36 @@ pub(crate) fn glyph_coverage_curve(outline: &BezPath, transform: Affine) -> Opti
     Some(contrast_curve(tuning.text_contrast))
 }
 
-/// While tuning with contrast: the coverage curve to stroke a path `line_width` wide, drawn through `transform`, with;
-/// `None` for a stroke wider than [`SNAP_UP_TO`] screen pixels, whose core is solid already.
-pub(crate) fn thin_stroke_curve(transform: Affine, line_width: f32) -> Option<[u8; 256]> {
+/// While tuning with contrast: the coverage curve to stroke a path `line_width` wide, drawn through `transform`, with:
+/// [`line_curve`], or for a stroke of text (`is_text`) [`contrast_curve`], as glyphs get; `None` for a stroke wider
+/// than [`SNAP_UP_TO`] screen pixels, whose core is solid already.
+pub(crate) fn thin_stroke_curve(transform: Affine, line_width: f32, is_text: bool) -> Option<[u8; 256]> {
     let tuning = current().filter(|t| t.text_contrast > 0.0 && t.text_contrast.is_finite())?;
     let width = f64::from(line_width.max(0.0)) * factor(to_screen(transform, tuning.grid));
     if !(width.is_finite() && width <= SNAP_UP_TO) {
         return None;
     }
-    Some(contrast_curve(tuning.text_contrast))
+    Some(if is_text { contrast_curve(tuning.text_contrast) } else { line_curve(tuning.text_contrast) })
+}
+
+/// A thin stroke's curve: [`contrast_curve`] over the coverage above [`FRINGE`], so its core comes out darker; below
+/// it `FRINGE·(a/FRINGE)²`, so the faint pixels along its sides come out fainter and its edges sharper. Both parts
+/// meet at `FRINGE`; a pixel the stroke touches is never left out entirely (at least 1/255), so it covers the same
+/// pixels as before.
+fn line_curve(k: f64) -> [u8; 256] {
+    let mut curve = [0u8; 256];
+    for (i, value) in curve.iter_mut().enumerate() {
+        let a = i as f64 / 255.0;
+        let mapped = if a < FRINGE {
+            FRINGE * (a / FRINGE).powi(2)
+        } else {
+            let x = (a - FRINGE) / (1.0 - FRINGE);
+            FRINGE + (1.0 - FRINGE) * x * (1.0 + k) / (1.0 + k * x)
+        };
+        let level = (mapped * 255.0).round().clamp(0.0, 255.0) as u8;
+        *value = if i == 0 { 0 } else { level.max(1) };
+    }
+    curve
 }
 
 /// Coverage `a` (in 255ths) to `a·(1 + k)/(1 + k·a)`: empty stays empty and full stays full; partly covered pixels
@@ -284,6 +309,15 @@ mod tests {
         let curve = contrast_curve(2.0);
         assert_eq!((curve[0], curve[255]), (0, 255));
         assert!(curve[128] > 128 && curve[40] > 40);
+        assert!(curve.windows(2).all(|w| w[0] <= w[1]));
+    }
+
+    #[test]
+    fn the_line_curve_fades_the_fringe_and_darkens_the_core() {
+        let curve = line_curve(2.0);
+        assert_eq!((curve[0], curve[255]), (0, 255));
+        assert!(curve[1] >= 1, "a touched pixel stays touched");
+        assert!(curve[30] < 30 && curve[128] > 128);
         assert!(curve.windows(2).all(|w| w[0] <= w[1]));
     }
 

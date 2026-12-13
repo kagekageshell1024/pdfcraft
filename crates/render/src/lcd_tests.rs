@@ -186,20 +186,33 @@ fn hinted_text_fills_whole_pixels() {
     assert_eq!(pixels(&render(&lines, 0, None)), pixels(&render(&lines, HINT_TEXT_TAG, None)), "lines are not text");
 }
 
-/// Darker edges: small text and a thin slanted line hold more ink, but they cover exactly the pixels they covered
-/// before, so nothing grows and dense letters don't fill in. A filled shape is drawn as before.
+/// Darker edges: small text and a thin slanted line cover exactly the pixels they covered before, so nothing grows
+/// and dense letters don't fill in. The text's partly covered pixels come out darker; the line's core comes out
+/// darker and its faint fringe fainter, so its edges look sharper. A filled shape is drawn as before.
 #[test]
 fn contrast_darkens_text_and_thin_lines_without_growing_them() {
     let strong = 3 << TEXT_CONTRAST_SHIFT;
-    let touched = |p: &RenderedPage| pixels(p).iter().map(|px| px[1] < 255).collect::<Vec<bool>>();
-    for content in ["BT /F1 6 Tf 2 20 Td (Hello) Tj ET", "0 0 0 RG 0.3 w 0 0 m 40 13 l S"] {
-        let pdf = page(content);
-        let (plain, dark) = (render(&pdf, 0, None), render(&pdf, strong, None));
-        let (a, b) = (ink(&plain), ink(&dark));
-        assert!(a > 0, "drawn: {content}");
-        assert!(b > a + a / 10, "{content}: {b} against {a}");
-        assert_eq!(touched(&dark), touched(&plain), "{content}: the same pixels");
-    }
+    // How much each pixel is covered, from 0 (paper) to 255 (black).
+    let cover = |pdf: &Arc<Vec<u8>>, tag: u64| pixels(&render(pdf, tag, None)).iter().map(|px| 255 - px[1]).collect::<Vec<u8>>();
+    let touched = |c: &[u8]| c.iter().map(|v| *v > 0).collect::<Vec<bool>>();
+    let total = |c: &[u8]| c.iter().map(|v| u64::from(*v)).sum::<u64>();
+
+    let text = page("BT /F1 6 Tf 2 20 Td (Hello) Tj ET");
+    let (plain, dark) = (cover(&text, 0), cover(&text, strong));
+    assert!(total(&plain) > 0, "the text is drawn");
+    assert_eq!(touched(&dark), touched(&plain), "the text covers the same pixels");
+    assert!(plain.iter().zip(&dark).all(|(a, b)| b >= a), "no pixel of the text is fainter");
+    assert!(total(&dark) > total(&plain) + total(&plain) / 10, "{} against {}", total(&dark), total(&plain));
+
+    let line = page("0 0 0 RG 0.3 w 0 0 m 40 13 l S");
+    let (plain, dark) = (cover(&line, 0), cover(&line, strong));
+    assert_eq!(touched(&dark), touched(&plain), "the line covers the same pixels");
+    let pairs = || plain.iter().zip(&dark).map(|(a, b)| (*a, *b));
+    assert!(pairs().filter(|(a, _)| *a >= 128).all(|(a, b)| b >= a), "the core is no fainter");
+    assert!(pairs().any(|(a, b)| a >= 80 && b > a), "the core is darker");
+    assert!(pairs().filter(|(a, _)| (1..=40).contains(a)).all(|(a, b)| b <= a), "the fringe is no darker");
+    assert!(pairs().any(|(a, b)| (2..=40).contains(&a) && b < a), "the fringe is fainter");
+
     let fill = page("0 0 0 rg 5.3 5.3 20.4 7.7 re f");
     assert_eq!(pixels(&render(&fill, 0, None)), pixels(&render(&fill, strong, None)), "fills are drawn as before");
 }
