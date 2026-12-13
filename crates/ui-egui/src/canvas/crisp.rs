@@ -18,6 +18,7 @@ use craft::ui::contract::Entry;
 use craft::ui::patterns::preferences::{RowKind, RowSpec};
 use egui::{Color32, ColorImage};
 
+use super::sharper::{Edges, Look, Stripes};
 use crate::PdfCraftApp;
 
 /// The settings file, in the settings folder.
@@ -128,17 +129,27 @@ pub(crate) fn sharpen(image: &mut ColorImage, level: Crisp) {
     }
 }
 
+impl CrispDisplay {
+    /// How the page pictures look.
+    pub(crate) fn look(&self) -> Look {
+        Look { crisp: self.level, stripes: self.stripes, edges: self.edges }
+    }
+}
+
 /// The app's side: the strength, and where it is saved.
 pub(crate) struct CrispDisplay {
     /// Off until the desktop app reads the saved strength, so tests and the web see the pictures as rendered.
     pub level: Crisp,
+    /// サブピクセル表示 and 輪郭を強調 (`sharper`); off until the desktop app reads the saved choices, as `level`.
+    pub stripes: Stripes,
+    pub edges: Edges,
     /// Where the strength is saved; `None`: not saved (tests, the web).
     settings: Option<PathBuf>,
 }
 
 impl Default for CrispDisplay {
     fn default() -> Self {
-        Self { level: Crisp::Off, settings: None }
+        Self { level: Crisp::Off, stripes: Stripes::Off, edges: Edges::Off, settings: None }
     }
 }
 
@@ -147,6 +158,8 @@ impl Default for CrispDisplay {
 #[serde(default)]
 struct Saved {
     level: Crisp,
+    stripes: Stripes,
+    edges: Edges,
 }
 
 /// Where the strength is kept: beside PdfCraft's own settings, in the settings folder.
@@ -162,9 +175,10 @@ fn settings_file() -> Option<PathBuf> {
     None
 }
 
-/// The strength saved at `path`; Medium when none is saved or it can't be read.
-fn read_level(path: &Path) -> Crisp {
-    fs::read(path).ok().and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok()).map(|saved| saved.level).unwrap_or_default()
+/// What is saved at `path`; a fresh install's choices when nothing is saved or it can't be read. A file saved before
+/// the stripes and edges were added gives them a fresh install's choices.
+fn read_saved(path: &Path) -> Saved {
+    fs::read(path).ok().and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok()).unwrap_or_default()
 }
 
 /// The Preferences row for `level` (Appearance); not shown on the web.
@@ -182,7 +196,17 @@ impl PdfCraftApp {
     /// The desktop app: show pages with the saved strength (Medium when none is saved) and save changes to it.
     pub fn load_crisp_display(&mut self) {
         let Some(path) = settings_file() else { return };
-        self.crisp = CrispDisplay { level: read_level(&path), settings: Some(path) };
+        let saved = read_saved(&path);
+        self.crisp = CrispDisplay { level: saved.level, stripes: saved.stripes, edges: saved.edges, settings: Some(path) };
+    }
+
+    /// Preferences: show pages with `look` and save it.
+    pub(crate) fn set_screen_look(&mut self, look: Look) {
+        if look == self.crisp.look() {
+            return;
+        }
+        (self.crisp.level, self.crisp.stripes, self.crisp.edges) = (look.crisp, look.stripes, look.edges);
+        self.save_look();
     }
 
     /// Preferences: show pages with `level` and save it. Every page picture names its strength in its revision, so the
@@ -192,14 +216,19 @@ impl PdfCraftApp {
             return;
         }
         self.crisp.level = level;
-        if let Some(path) = &self.crisp.settings {
-            let saved = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| {
-                let json = serde_json::to_vec_pretty(&Saved { level }).map_err(std::io::Error::other)?;
-                fs::write(path, json)
-            });
-            if let Err(error) = saved {
-                log::warn!("could not save the crisp display setting: {error}");
-            }
+        self.save_look();
+    }
+
+    /// Saves the strength, the stripes and the edges, when the app has a settings file.
+    fn save_look(&self) {
+        let Some(path) = &self.crisp.settings else { return };
+        let look = Saved { level: self.crisp.level, stripes: self.crisp.stripes, edges: self.crisp.edges };
+        let saved = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| {
+            let json = serde_json::to_vec_pretty(&look).map_err(std::io::Error::other)?;
+            fs::write(path, json)
+        });
+        if let Err(error) = saved {
+            log::warn!("could not save the crisp display setting: {error}");
         }
     }
 }

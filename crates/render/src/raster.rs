@@ -474,6 +474,8 @@ fn render_page<'a>(
                 }
             }
         };
+        // PdfCraft JA: a picture for a striped LCD panel is drawn three times as finely across the stripes (lcd.rs).
+        let (options, lcd) = crate::lcd::stretched(options, crate::lcd::Lcd::of(req.tag));
         // Rendered straight into a buffer of whole pixels, which the GUI takes over as is.
         let [w, h] = shared_raster::dimensions(page, &options).map_err(|error| match error {
             shared_raster::Error::OutputLimit => {
@@ -496,6 +498,7 @@ fn render_page<'a>(
             shared_raster::Error::BackendPanic => (format!("renderer crashed on page {}", req.page.saturating_add(1)), true),
             other => (other.to_string(), false),
         })?;
+        let (w, h, pixels) = crate::lcd::filtered(lcd, w, h, pixels);
         Ok((w, h, pixels, None))
     }));
     match result {

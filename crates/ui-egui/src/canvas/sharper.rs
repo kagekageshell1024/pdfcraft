@@ -1,0 +1,238 @@
+//! PdfCraft JA: サブピクセル表示 and 輪郭を強調 (docs/my-fork/sharper-display.md), beside 文字と線をくっきり表示
+//! (`crisp`).
+//!
+//! - Stripes: the page view's pictures are drawn for a striped LCD panel (`pdfcraft_render::LCD_TAG`), so glyph and
+//!   line edges fall on thirds of a pixel. Only while a picture is drawn at most [`STRIPES_UP_TO`] device pixels per
+//!   point: past it glyphs are large enough to gain little, and the pictures large enough to cost most. Never for
+//!   thumbnails, which are shown scaled, nor print previews.
+//! - Edges: an unsharp mask on the pictures' lightness, which steepens the step from an edge to the paper. The
+//!   lightness alone changes, so colours, and the stripes' fringes, are not strengthened.
+//!
+//! Only what is shown on screen changes, as with `crisp`.
+
+use craft::ui::contract::Entry;
+use craft::ui::patterns::preferences::{RowKind, RowSpec};
+use egui::{Color32, ColorImage};
+
+use super::crisp::Crisp;
+
+/// The Preferences row keys (Appearance).
+pub(crate) const STRIPES_ROW: &str = "appearance.stripes";
+pub(crate) const EDGES_ROW: &str = "appearance.edges";
+
+/// The most device pixels per point a picture is drawn for the stripes at (216 dpi): a 10 pt glyph is then 30 pixels
+/// tall, its stems several pixels wide.
+pub(crate) const STRIPES_UP_TO: f32 = 3.0;
+
+fn text(ja: &'static str, en: &'static str) -> &'static str {
+    if crate::i18n::current().code() == "ja" { ja } else { en }
+}
+
+/// The order of the panel's colour stripes, left to right; or none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Stripes {
+    Off,
+    /// Most panels, and what a fresh install starts with.
+    #[default]
+    Rgb,
+    Bgr,
+}
+
+impl Stripes {
+    pub(crate) const ALL: [Self; 3] = [Self::Off, Self::Rgb, Self::Bgr];
+
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Rgb => "rgb",
+            Self::Bgr => "bgr",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Off => text("オフ", "Off"),
+            Self::Rgb => text("オン（RGB の液晶・一般的）", "On (RGB panel, most screens)"),
+            Self::Bgr => text("オン（BGR の液晶）", "On (BGR panel)"),
+        }
+    }
+
+    /// The render tag bits for a picture `scale` device pixels per point, shown turned `rotation` degrees clockwise;
+    /// none when off or when the picture is drawn too finely to gain.
+    pub(crate) fn tag(self, rotation: u16, scale: f32) -> u64 {
+        let fine = scale > 0.0 && scale <= STRIPES_UP_TO;
+        if self == Self::Off || !fine {
+            return 0;
+        }
+        // The renderer draws the page unturned and the picture is turned after, so the stripes, which lie across the
+        // screen's width, lie across the unturned page's height when it is shown a quarter turn round; and a turn
+        // that runs the screen's x against the page's coordinates reverses their order.
+        let (vertical, against) = match rotation % 360 {
+            90 => (true, true),
+            180 => (false, true),
+            270 => (true, false),
+            _ => (false, false),
+        };
+        let reversed = against != (self == Self::Bgr);
+        let mut tag = pdfcraft_render::LCD_TAG;
+        if vertical {
+            tag |= pdfcraft_render::LCD_VERTICAL_TAG;
+        }
+        if reversed {
+            tag |= pdfcraft_render::LCD_REVERSED_TAG;
+        }
+        tag
+    }
+}
+
+/// How strongly edges are steepened.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Edges {
+    Off,
+    /// What a fresh install starts with.
+    #[default]
+    Light,
+    Medium,
+    Strong,
+}
+
+impl Edges {
+    pub(crate) const ALL: [Self; 4] = [Self::Off, Self::Light, Self::Medium, Self::Strong];
+
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Light => "light",
+            Self::Medium => "medium",
+            Self::Strong => "strong",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Off => text("オフ", "Off"),
+            Self::Light => text("弱", "Light"),
+            Self::Medium => text("中", "Medium"),
+            Self::Strong => text("強", "Strong"),
+        }
+    }
+
+    /// How much of the difference from the blurred lightness is added, in 256ths.
+    fn amount(self) -> i32 {
+        match self {
+            Self::Off => 0,
+            Self::Light => 100,
+            Self::Medium => 200,
+            Self::Strong => 350,
+        }
+    }
+}
+
+/// Everything that changes how the screen pictures look.
+/// Its default is a fresh install's look.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Look {
+    pub crisp: Crisp,
+    pub stripes: Stripes,
+    pub edges: Edges,
+}
+
+impl Look {
+    /// The pictures as the renderer draws them.
+    pub(crate) const PLAIN: Self = Self { crisp: Crisp::Off, stripes: Stripes::Off, edges: Edges::Off };
+
+    /// This look without the stripes, for pictures shown scaled (thumbnails, the page grid).
+    #[must_use]
+    pub(crate) fn without_stripes(self) -> Self {
+        Self { stripes: Stripes::Off, ..self }
+    }
+}
+
+/// The Preferences rows for the stripes and the edges (Appearance); not shown on the web.
+pub(crate) fn pref_rows(look: Look) -> [RowSpec<'static>; 2] {
+    let stripes: Vec<Entry<&'static str>> = Stripes::ALL.into_iter().map(|s| Entry::new(s.id(), s.label().to_string())).collect();
+    let edges: Vec<Entry<&'static str>> = Edges::ALL.into_iter().map(|e| Entry::new(e.id(), e.label().to_string())).collect();
+    [
+        RowSpec::new(STRIPES_ROW, text("サブピクセル表示（液晶向け）", "Subpixel display (LCD)"), RowKind::choice(look.stripes.id(), stripes))
+            .help(text(
+                "液晶の赤・緑・青の並びを使って、文字や線の縁を画素の3分の1の細かさで表示します。文字の縁にわずかな色が付くことがあります。縦置きの画面などで見にくいときはオフにしてください。拡大率が高いときは使いません。",
+                "Uses the red, green and blue stripes of an LCD to place text and line edges a third of a pixel apart. Edges may show faint colour. Turn it off if it looks wrong, for example on a rotated screen. Not used at high zoom.",
+            ))
+            .visible(cfg!(not(target_arch = "wasm32"))),
+        RowSpec::new(EDGES_ROW, text("輪郭を強調", "Sharpen edges"), RowKind::choice(look.edges.id(), edges))
+            .help(text(
+                "文字や線の輪郭の明暗の差を強めます。強くすると縁に白いふちが出ることがあります。",
+                "Strengthens the contrast at text and line edges. Strong settings can show a light rim along edges.",
+            ))
+            .visible(cfg!(not(target_arch = "wasm32"))),
+    ]
+}
+
+/// Applies choice `id` made on row `key` (one of this module's rows) to `look`.
+pub(crate) fn choose(look: &mut Look, key: &str, id: &str) {
+    match key {
+        STRIPES_ROW => look.stripes = Stripes::ALL.into_iter().find(|s| s.id() == id).unwrap_or(look.stripes),
+        EDGES_ROW => look.edges = Edges::ALL.into_iter().find(|e| e.id() == id).unwrap_or(look.edges),
+        _ => {}
+    }
+}
+
+/// Steepens the edges in `image` (premultiplied RGBA) by `edges`: each pixel's lightness moves away from its
+/// neighbourhood's (a 3 × 3 blur) by the strength's amount, the same for red, green and blue, so colours are not
+/// strengthened. Transparent pixels and the alpha never change; no channel goes past the alpha.
+pub(crate) fn sharpen_edges(image: &mut ColorImage, edges: Edges) {
+    let amount = edges.amount();
+    let [w, h] = image.size;
+    if amount == 0 || w < 3 || h < 3 {
+        return;
+    }
+    let light: Vec<i32> = image.pixels.iter().map(|c| lightness(*c)).collect();
+    let blurred = blur(&light, w, h);
+    for ((px, l), b) in image.pixels.iter_mut().zip(&light).zip(&blurred) {
+        let [r, g, bl, a] = px.to_array();
+        if a == 0 {
+            continue;
+        }
+        let shift = (l - b) * amount / 256;
+        if shift == 0 {
+            continue;
+        }
+        let moved = |v: u8| u8::try_from((i32::from(v) + shift).clamp(0, i32::from(a))).unwrap_or(a);
+        *px = Color32::from_rgba_premultiplied(moved(r), moved(g), moved(bl), a);
+    }
+}
+
+/// A pixel's lightness, 0 to 255 (the display-gamma weights the print preview's grey uses).
+fn lightness(c: Color32) -> i32 {
+    (i32::from(c.r()) * 77 + i32::from(c.g()) * 150 + i32::from(c.b()) * 29 + 128) >> 8
+}
+
+/// `values` (`w` × `h`) blurred by 1-2-1 across and down; the edge pixels repeat outward.
+fn blur(values: &[i32], w: usize, h: usize) -> Vec<i32> {
+    let at = |v: &[i32], x: usize, y: usize| v.get(y * w + x).copied().unwrap_or(0);
+    let mut across = vec![0; values.len()];
+    for y in 0..h {
+        for x in 0..w {
+            let (left, right) = (x.saturating_sub(1), (x + 1).min(w - 1));
+            if let Some(slot) = across.get_mut(y * w + x) {
+                *slot = at(values, left, y) + 2 * at(values, x, y) + at(values, right, y);
+            }
+        }
+    }
+    let mut out = vec![0; values.len()];
+    for y in 0..h {
+        let (up, down) = (y.saturating_sub(1), (y + 1).min(h - 1));
+        for x in 0..w {
+            if let Some(slot) = out.get_mut(y * w + x) {
+                *slot = (at(&across, x, up) + 2 * at(&across, x, y) + at(&across, x, down) + 8) / 16;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "sharper_tests.rs"]
+mod tests;

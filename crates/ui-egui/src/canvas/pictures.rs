@@ -13,7 +13,8 @@ use pdfcraft_render::DocInfo;
 use pdfcraft_render::{PRINT_TAG, PageRenderer, RenderConfig, RenderRequest, RenderWarning, RequestKind, Tile};
 
 use super::cache::{grayscale, texture_image};
-use super::crisp::{Crisp, sharpen};
+use super::crisp::sharpen;
+use super::sharper::{Look, sharpen_edges};
 
 /// A print preview picture: the page, in colour or as the monochrome print will be.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
@@ -134,8 +135,8 @@ pub struct DocPages<'a> {
     rotation: u16,
     revisions: Option<&'a PageRevisions>,
     reports: Option<RenderReports>,
-    /// PdfCraft JA: how the screen pictures are darkened (`crisp`); print previews never are.
-    crisp: Crisp,
+    /// PdfCraft JA: how the screen pictures look (`crisp`, `sharper`); print previews are always plain.
+    look: Look,
 }
 
 impl<'a> DocPages<'a> {
@@ -151,20 +152,20 @@ impl<'a> DocPages<'a> {
             rotation: 0,
             revisions: None,
             reports: None,
-            crisp: Crisp::Off,
+            look: Look::PLAIN,
         }
     }
 
-    /// PdfCraft JA: darkens the screen pictures by `level` (文字と線をくっきり表示).
+    /// PdfCraft JA: shows the screen pictures with `look` (文字と線をくっきり表示, サブピクセル表示, 輪郭を強調).
     #[must_use]
-    pub(crate) fn crisp(mut self, level: Crisp) -> Self {
-        self.crisp = level;
+    pub(crate) fn look(mut self, look: Look) -> Self {
+        self.look = look;
         self
     }
 
-    /// The darkening a picture gets: none for a print preview, which must match the printout.
-    fn crisp_for(&self, print: Option<bool>) -> Crisp {
-        if print.is_some() { Crisp::Off } else { self.crisp }
+    /// The look a picture gets: plain for a print preview, which must match the printout.
+    fn look_for(&self, print: Option<bool>) -> Look {
+        if print.is_some() { Look::PLAIN } else { self.look }
     }
 
     /// Shows the pages turned by the view's rotation (degrees clockwise).
@@ -191,7 +192,7 @@ impl<'a> DocPages<'a> {
     fn revision_of(&self, page: usize, request: &ThumbRequest, print: Option<bool>) -> Revision {
         let generation = self.revisions.map_or((self.generation, 0), |r| r.of(page));
         let region = request.region.map(|r| [r.min.x.to_bits(), r.min.y.to_bits(), r.max.x.to_bits(), r.max.y.to_bits()]);
-        Revision::of(&(self.id, generation, request.side, region, self.rotation, print, self.crisp_for(print)))
+        Revision::of(&(self.id, generation, request.side, region, self.rotation, print, self.look_for(print)))
     }
 
     /// The job making `page` at `request`; `print` is `Some(grayscale)` for a print preview.
@@ -217,9 +218,9 @@ impl<'a> DocPages<'a> {
         let (bytes, rotation) = (self.bytes.clone(), self.rotation);
         // Installed faces draw on screen only: a print preview must match the printout.
         let config = if print.is_some() { self.config.clone() } else { self.config.clone().on_screen() };
-        let tag = if print.is_some() { PRINT_TAG } else { 0 };
+        let look = self.look_for(print);
+        let tag = if print.is_some() { PRINT_TAG } else { look.stripes.tag(rotation, scale) };
         let whole_page = tile.is_none();
-        let crisp = self.crisp_for(print);
         ThumbRender::Later(Box::new(move |cancel| {
             if cancel.is_cancelled() {
                 return Err(LoadFailure::Missing);
@@ -254,7 +255,8 @@ impl<'a> DocPages<'a> {
                 return Err(LoadFailure::Unreadable);
             }
             let mut image = turned(texture_image(size, out.rgba), rotation);
-            sharpen(&mut image, crisp);
+            sharpen_edges(&mut image, look.edges);
+            sharpen(&mut image, look.crisp);
             Ok(LoadedPicture::Image(if print == Some(true) { grayscale(image) } else { image }))
         }))
     }

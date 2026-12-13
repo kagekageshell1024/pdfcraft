@@ -8,6 +8,7 @@ use egui::{Color32, ColorImage};
 use super::{Crisp, sharpen};
 use crate::PdfCraftApp;
 use crate::canvas::pictures::{DocPages, PrintPage};
+use crate::canvas::sharper::Look;
 
 /// `pixels` darkened by `level`.
 fn sharpened(level: Crisp, pixels: &[Color32]) -> Vec<Color32> {
@@ -67,11 +68,11 @@ fn the_strength_redraws_screen_pictures_but_not_print_previews() {
     let blank = session.create_blank(200.0, 300.0, 1).expect("a blank page");
     let id = session.open_new("blank.pdf", blank).expect("a document");
     let request = ThumbRequest::for_cell(96.0, 1.0);
-    let screen = |level| DocPages::new(&session, id).crisp(level).revision(&0usize, &request);
+    let screen = |level| DocPages::new(&session, id).look(Look { crisp: level, ..Look::PLAIN }).revision(&0usize, &request);
     assert_ne!(screen(Crisp::Off), screen(Crisp::Medium));
     assert_ne!(screen(Crisp::Medium), screen(Crisp::Strong));
     let print = PrintPage { page: 0, grayscale: false };
-    let preview = |level| DocPages::new(&session, id).crisp(level).revision(&print, &request);
+    let preview = |level| DocPages::new(&session, id).look(Look { crisp: level, ..Look::PLAIN }).revision(&print, &request);
     assert_eq!(preview(Crisp::Off), preview(Crisp::Strong));
 }
 

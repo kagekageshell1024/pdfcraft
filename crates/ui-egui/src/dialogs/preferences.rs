@@ -265,8 +265,8 @@ struct PrefsDraft {
     javascript: bool,
     /// PdfCraft JA: the "PdfCraftに出力" printer's intake (Windows).
     print_intake: crate::print_intake::IntakePrefs,
-    /// PdfCraft JA: 文字と線をくっきり表示.
-    crisp: crate::canvas::crisp::Crisp,
+    /// PdfCraft JA: 文字と線をくっきり表示, サブピクセル表示 and 輪郭を強調.
+    crisp: crate::canvas::sharper::Look,
 }
 
 impl PrefsDraft {
@@ -308,7 +308,7 @@ impl PrefsDraft {
             date_language: app.session.date_language().map(str::to_string),
             javascript: app.session.javascript(),
             print_intake: app.print_intake.prefs().clone(),
-            crisp: app.crisp.level,
+            crisp: app.crisp.look(),
         }
     }
 
@@ -686,8 +686,11 @@ impl PreferencesModel for Prefs<'_> {
             (crate::print_intake::ROW_FOLDER, PrefValue::Text(v)) => d.print_intake.folder = v,
             (crate::canvas::crisp::ROW, PrefValue::Choice(id)) => {
                 if let Some(level) = crate::canvas::crisp::Crisp::from_id(&id) {
-                    d.crisp = level;
+                    d.crisp.crisp = level;
                 }
+            }
+            (crate::canvas::sharper::STRIPES_ROW | crate::canvas::sharper::EDGES_ROW, PrefValue::Choice(id)) => {
+                crate::canvas::sharper::choose(&mut d.crisp, key, &id);
             }
             ("appearance.edge_shadows", PrefValue::Bool(v)) => d.show_page_edge_shadows = v,
             ("view.form_reminder", PrefValue::Bool(v)) => d.show_form_field_reminder = v,
@@ -940,7 +943,7 @@ impl PreferencesDraft for Prefs<'_> {
             self.app.applied_title_bar = Some(title_bar);
         }
         self.app.show_page_edge_shadows = d.show_page_edge_shadows;
-        self.app.set_crisp_display(d.crisp);
+        self.app.set_screen_look(d.crisp);
         self.app.set_reading_colors(d.reading_colors);
         self.app.default_mode = d.default_mode;
         self.app.view_defaults = d.view_defaults;
@@ -1063,8 +1066,11 @@ impl Prefs<'_> {
             RowSpec::new("appearance.reading.line_art", tl!("Change the colour of line art as well as text"), RowKind::Bool(line_art))
                 .enabled(custom),
         ];
+        let [stripes, edges] = crate::canvas::sharper::pref_rows(d.crisp);
         let display = vec![
-            crate::canvas::crisp::pref_row(d.crisp),
+            crate::canvas::crisp::pref_row(d.crisp.crisp),
+            stripes,
+            edges,
             RowSpec::new("appearance.edge_shadows", tl!("Show Page Edge Shadows"), RowKind::Bool(d.show_page_edge_shadows)),
             RowSpec::new("appearance.highlight_fields", tl!("Highlight fields"), RowKind::Bool(d.highlight_fields)),
         ];

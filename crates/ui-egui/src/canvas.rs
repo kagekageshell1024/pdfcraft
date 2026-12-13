@@ -49,6 +49,8 @@ mod presenter;
 pub mod rulers;
 pub mod scroll_speed;
 mod selection;
+/// PdfCraft JA: サブピクセル表示 and 輪郭を強調.
+pub(crate) mod sharper;
 pub(super) mod signature_drag;
 mod xform;
 mod zoom;
@@ -1728,7 +1730,8 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
     let unobstructed = !app.modal_open() && !app.palette_open;
     if app.views[index].organize {
         let invert_middle = app.navigation_options().invert_middle;
-        let mut cx = organize::GridCx { ui, session: &app.session, zoom: &mut app.organize_zoom, invert_middle, crisp: app.crisp.level };
+        let crisp = app.crisp.look().without_stripes();
+        let mut cx = organize::GridCx { ui, session: &app.session, zoom: &mut app.organize_zoom, invert_middle, crisp };
         organize_grid(&mut app.views[index], doc, &mut cx);
         return None;
     }
@@ -1886,7 +1889,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
         find_marks: &find_marks,
         table_preview: table_preview.as_ref(),
     };
-    let source = DocPages::new(&app.session, doc_id).rotated(state.rotation).revisions(revisions).reports(reports).crisp(app.crisp.level);
+    let source = DocPages::new(&app.session, doc_id).rotated(state.rotation).revisions(revisions).reports(reports).look(app.crisp.look());
     // A modal over the pages blocks the canvas's keys and presses in the framework, so the view needs no gate here.
     // Scope each tab's PageView by its view key so per-canvas gestures (like middle-button autoscroll) stay tab-local.
     let mut callbacks = PageCallbacks { session, momentary, cx: &cx, out: &mut body_out, parts: None, field_arrived: false };
