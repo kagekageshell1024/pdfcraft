@@ -339,3 +339,39 @@ fn closing_the_second_panes_tab_from_its_strip_keeps_the_program_running() {
     assert!(h.state().panes.split.is_none());
     assert_eq!(h.state().views.len(), 1);
 }
+
+/// PdfCraft JA: two documents side by side, both in Organize pages. Each grid keeps its own document's pictures, and
+/// they stay put: the grids no longer take each other's page pictures every pass.
+#[test]
+fn organize_in_both_panes_keeps_each_documents_pictures() {
+    use craft::pages::ui::thumbnails::{DocPage, PAGE_PICTURES};
+    use craft::ui::primitives::textures::{Revision, ThumbnailOptions, Thumbnails};
+    let mut h = harness(&["quote.pdf", "order.pdf"]);
+    h.get_by_role_and_label(Role::Tab, "quote.pdf").click_secondary();
+    h.run_steps(2);
+    h.get_by_label("Split right").click();
+    h.run_steps(4);
+    let (quote, order) = (index(&h, "quote.pdf"), index(&h, "order.pdf"));
+    h.state_mut().views[quote].open_organize();
+    h.state_mut().views[order].open_organize();
+    let ids = [h.state().views[order].id, h.state().views[quote].id];
+    // A picture is its texture and where on it the page sits (thumbnails may share one texture).
+    let pictures = |h: &Harness<'static, PdfCraftApp>| {
+        let store = Thumbnails::<DocPage>::in_context(&h.ctx, PAGE_PICTURES, ThumbnailOptions::new());
+        ids.map(|id| store.cache().state(&h.ctx, &DocPage::new(id, 0), Revision::of(&())).shown().map(|t| (t.id, t.origin)))
+    };
+    // Sharper pictures may replace the first ones; then they settle. Grids that took each other's pictures never did.
+    let (mut last, mut steady) = (pictures(&h), 0);
+    for _ in 0..1000 {
+        h.run_steps(1);
+        let now = pictures(&h);
+        steady = if now == last && now.iter().all(Option::is_some) { steady + 1 } else { 0 };
+        last = now;
+        if steady >= 20 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(steady >= 20, "both panes' pictures settle: {last:?}");
+    assert_ne!(last[0], last[1], "each document has its own picture");
+}

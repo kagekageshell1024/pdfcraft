@@ -230,3 +230,13 @@ resampled with its mask like any other image. Covered by
 with this fork's screen tuning for drawings (`src/screen.rs` and the `PdfCraft JA patch` notes in `src/lib.rs` and
 `src/renderer.rs`; docs/my-fork/drawing-display.md). `SOURCE.json` is craft-libs' record and is not updated for
 those changes. What to do when the craft-libs rev moves: docs/my-fork/upstream-sync.md.
+
+## PdfCraft JA: craft-pages
+
+`vendor/craft-pages` is a copy of storytold/craft-libs `crates/pages` at rev `9888a585552d872ec94734daf064f96a0a25c41e`
+(its `tests/` left out), used through the root `Cargo.toml`'s `[patch."https://github.com/storytold/craft-libs"]`.
+`Cargo.toml.orig` is the crate's own manifest; `Cargo.toml` writes out craft-libs' workspace settings and takes its
+craft-libs dependencies from git at the same rev. The change is `PageThumbnails::document` and the `DocPage` picture
+key in `src/ui/thumbnails.rs` (`PdfCraft JA` notes): page grids of two documents in split panes keep their pictures
+apart instead of replacing each other's every pass. What to do when the craft-libs rev moves:
+docs/my-fork/upstream-sync.md.

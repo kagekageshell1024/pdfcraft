@@ -2320,10 +2320,13 @@ fn zoomed_pages_in_view_are_rendered_at_the_size_drawn() {
         app.set_option(&egui::Context::default(), "organize", "on").unwrap();
         app.set_option(&egui::Context::default(), "grid-zoom", "300").unwrap();
     });
-    // The grid keeps each page picture in the shared thumbnail store.
+    // The grid keeps each page picture in the shared thumbnail store, under the document and the page.
+    let document = h.state().views[0].id;
     let picture = |h: &Harness<'static, PdfCraftApp>, page: usize| {
+        use craft::pages::ui::thumbnails::{DocPage, PAGE_PICTURES};
         use craft::ui::primitives::textures::{Revision, ThumbnailOptions, Thumbnails};
-        Thumbnails::<usize>::in_context(&h.ctx, "page-thumbnails", ThumbnailOptions::new()).cache().state(&h.ctx, &page, Revision::of(&())).shown()
+        let key = DocPage::new(document, page);
+        Thumbnails::<DocPage>::in_context(&h.ctx, PAGE_PICTURES, ThumbnailOptions::new()).cache().state(&h.ctx, &key, Revision::of(&())).shown()
     };
     let drawn = |h: &Harness<'static, PdfCraftApp>| {
         let texture = picture(h, 0)?;

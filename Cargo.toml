@@ -212,3 +212,8 @@ vello_common = { path = "vendor/vello_common" }
 vello_cpu = { path = "vendor/vello_cpu" }
 
 # END port-kit framework patch
+
+# PdfCraft JA: the page grid widget is a copy of craft-libs' crates/pages at the rev above, so the page grids of two
+# documents in split panes keep their pictures apart (vendor/craft-pages/Cargo.toml; docs/my-fork/upstream-sync.md).
+[patch."https://github.com/storytold/craft-libs"]
+craft-pages = { path = "vendor/craft-pages" }

@@ -35,6 +35,20 @@
    - 描画部のテストは `crates/render/src/lcd_tests.rs` です。
    - 画面側のテストは `crates/ui-egui/src/canvas/sharper_tests.rs` です。
 
+### ページ一覧の部品（craft-pages）も写しを使っている
+
+- 「ページを整理」と「ページ」パネルのページ一覧の部品は、craft-libs の `crates/pages` を `vendor/craft-pages` に写したものです
+  （同じ rev、`tests/` は写していません）。
+- ルートの `Cargo.toml` の `[patch."https://github.com/storytold/craft-libs"]` で `craft-pages = { path = "vendor/craft-pages" }`
+  にしています。`Cargo.lock` の `craft-pages` の項目には `source` の行がありません。
+- 変えたところ: `vendor/craft-pages/src/ui/thumbnails.rs` の `PdfCraft JA` と書いた部分（`PageThumbnails::document` と、
+  絵を文書とページで覚える `DocPage`）。左右に分けた2つの文書を両方「ページを整理」にしても、絵が入れ替わり続けないようにするためです。
+  アプリ側は `crates/ui-egui/src/canvas/organize.rs` と `crates/ui-egui/src/panels/pages.rs` の `.document(…)`。
+- テスト: `crates/ui-egui/tests/it/split_view.rs` の `organize_in_both_panes_keeps_each_documents_pictures`。
+- craft-libs の rev が変わったら、新しい rev の `crates/pages` を写し直し（`Cargo.toml` は `Cargo.toml.orig` として置き、
+  `Cargo.toml` はこのフォークのものを残して rev だけそろえる）、`thumbnails.rs` の `PdfCraft JA` の部分を当て直します。
+  本家が同じ問題を直していたら、写しをやめて patch の行を消してかまいません。
+
 ## 2. ほかに本家とちがうところ
 
 本家と同じファイルにこのフォークが手を入れたところには、`PdfCraft JA` と書いたコメントがあります。

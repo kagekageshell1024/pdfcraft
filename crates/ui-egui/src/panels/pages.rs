@@ -46,6 +46,8 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
     view.panel_zoom_followed = before;
     let output = PageThumbnails::new(tl!("Pages"), &source, &mut view.selected, current, DataColor::new(egui::Color32::WHITE))
         .id(grid_id)
+        // PdfCraft JA: split panes showing different documents keep their pictures apart.
+        .document(id)
         .picks_beside_current(true)
         .editable(editable)
         .reveal(reveal)
