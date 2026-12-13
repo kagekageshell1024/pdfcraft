@@ -15,6 +15,8 @@
 //!   one, their letters fill in.
 //! - Small outline glyphs are drawn a little bolder, by stroking their outline after filling it.
 //! - Outline glyphs are fitted to the screen's pixels (`hint`).
+//! - The grey edge pixels of small outline glyphs and of thin strokes are drawn darker (vello_cpu's coverage curve),
+//!   so thin letter strokes and thin lines get a dark core without growing.
 
 use std::cell::Cell;
 
@@ -33,11 +35,14 @@ pub struct ScreenTuning {
     pub text_bold: f64,
     /// Fit outline glyphs to the screen's pixels (`hint`).
     pub hint_text: bool,
+    /// How much darker the edge pixels of small outline glyphs and of thin strokes are drawn: a pixel covered `a` (0
+    /// to 1) is painted as covered `a·(1 + k)/(1 + k·a)`; 0 draws them as they are.
+    pub text_contrast: f64,
 }
 
 impl Default for ScreenTuning {
     fn default() -> Self {
-        Self { grid: [1.0, 1.0], snap_strokes: false, text_bold: 0.0, hint_text: false }
+        Self { grid: [1.0, 1.0], snap_strokes: false, text_bold: 0.0, hint_text: false, text_contrast: 0.0 }
     }
 }
 
@@ -45,7 +50,7 @@ impl Default for ScreenTuning {
 const SNAP_UP_TO: f64 = 3.0;
 /// Shortest straight part snapped, in screen pixels: shorter ones are mostly the strokes of letters drawn as lines.
 const SNAP_FROM: f64 = 8.0;
-/// Tallest glyph made bolder, in screen pixels: larger text is already solid.
+/// Tallest glyph made bolder or darker, in screen pixels: larger text is already solid.
 const BOLD_UP_TO: f64 = 24.0;
 
 thread_local! {
@@ -236,9 +241,51 @@ pub(crate) fn bold_outline_width(outline: &BezPath, transform: Affine) -> Option
     Some((tuning.text_bold / scale) as f32)
 }
 
+/// While tuning with text contrast: the coverage curve to fill an outline glyph's `outline`, drawn through
+/// `transform`, with (`vello_cpu::with_coverage_curve`); `None` for a glyph too large to need it.
+pub(crate) fn glyph_coverage_curve(outline: &BezPath, transform: Affine) -> Option<[u8; 256]> {
+    let tuning = current().filter(|t| t.text_contrast > 0.0 && t.text_contrast.is_finite())?;
+    let screen = to_screen(transform, tuning.grid);
+    let height = screen.transform_rect_bbox(kurbo::Shape::bounding_box(outline)).height();
+    if !(height.is_finite() && height > 0.0 && height <= BOLD_UP_TO) {
+        return None;
+    }
+    Some(contrast_curve(tuning.text_contrast))
+}
+
+/// While tuning with contrast: the coverage curve to stroke a path `line_width` wide, drawn through `transform`, with;
+/// `None` for a stroke wider than [`SNAP_UP_TO`] screen pixels, whose core is solid already.
+pub(crate) fn thin_stroke_curve(transform: Affine, line_width: f32) -> Option<[u8; 256]> {
+    let tuning = current().filter(|t| t.text_contrast > 0.0 && t.text_contrast.is_finite())?;
+    let width = f64::from(line_width.max(0.0)) * factor(to_screen(transform, tuning.grid));
+    if !(width.is_finite() && width <= SNAP_UP_TO) {
+        return None;
+    }
+    Some(contrast_curve(tuning.text_contrast))
+}
+
+/// Coverage `a` (in 255ths) to `a·(1 + k)/(1 + k·a)`: empty stays empty and full stays full; partly covered pixels
+/// come out darker, faint ones least.
+fn contrast_curve(k: f64) -> [u8; 256] {
+    let mut curve = [0u8; 256];
+    for (i, value) in curve.iter_mut().enumerate() {
+        let a = i as f64 / 255.0;
+        *value = (a * (1.0 + k) / (1.0 + k * a) * 255.0).round().clamp(0.0, 255.0) as u8;
+    }
+    curve
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_contrast_curve_darkens_partly_covered_pixels_only() {
+        let curve = contrast_curve(2.0);
+        assert_eq!((curve[0], curve[255]), (0, 255));
+        assert!(curve[128] > 128 && curve[40] > 40);
+        assert!(curve.windows(2).all(|w| w[0] <= w[1]));
+    }
 
     fn line(a: (f64, f64), b: (f64, f64)) -> BezPath {
         let mut p = BezPath::new();

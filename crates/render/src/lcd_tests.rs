@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::{BOLD_TEXT_TAG, HINT_TEXT_TAG, LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG, SNAP_STROKES_TAG};
+use super::{BOLD_TEXT_TAG, HINT_TEXT_TAG, LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG, SNAP_STROKES_TAG, TEXT_CONTRAST_SHIFT};
 use crate::{PageRenderer, RenderConfig, RenderRequest, RenderedPage, RequestKind, Tile};
 
 /// A 40 × 40 pt page whose content is `content`, with Helvetica as /F1.
@@ -184,4 +184,22 @@ fn hinted_text_fills_whole_pixels() {
     assert_eq!(pixels(&render(&standard, 0, None)), pixels(&render(&standard, HINT_TEXT_TAG, None)), "Helvetica is not hinted");
     let lines = page(UPRIGHT);
     assert_eq!(pixels(&render(&lines, 0, None)), pixels(&render(&lines, HINT_TEXT_TAG, None)), "lines are not text");
+}
+
+/// Darker edges: small text and a thin slanted line hold more ink, but they cover exactly the pixels they covered
+/// before, so nothing grows and dense letters don't fill in. A filled shape is drawn as before.
+#[test]
+fn contrast_darkens_text_and_thin_lines_without_growing_them() {
+    let strong = 3 << TEXT_CONTRAST_SHIFT;
+    let touched = |p: &RenderedPage| pixels(p).iter().map(|px| px[1] < 255).collect::<Vec<bool>>();
+    for content in ["BT /F1 6 Tf 2 20 Td (Hello) Tj ET", "0 0 0 RG 0.3 w 0 0 m 40 13 l S"] {
+        let pdf = page(content);
+        let (plain, dark) = (render(&pdf, 0, None), render(&pdf, strong, None));
+        let (a, b) = (ink(&plain), ink(&dark));
+        assert!(a > 0, "drawn: {content}");
+        assert!(b > a + a / 10, "{content}: {b} against {a}");
+        assert_eq!(touched(&dark), touched(&plain), "{content}: the same pixels");
+    }
+    let fill = page("0 0 0 rg 5.3 5.3 20.4 7.7 re f");
+    assert_eq!(pixels(&render(&fill, 0, None)), pixels(&render(&fill, strong, None)), "fills are drawn as before");
 }

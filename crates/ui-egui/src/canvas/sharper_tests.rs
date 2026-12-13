@@ -6,7 +6,7 @@ use craft::ui::primitives::textures::{LoadedPicture, ThumbRender, ThumbRequest, 
 use egui::{Color32, ColorImage};
 use pdfcraft_render::{LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG};
 
-use super::{Edges, Look, STRIPES_UP_TO, Stripes, sharpen_edges};
+use super::{Contrast, Edges, Look, STRIPES_UP_TO, Stripes, sharpen_edges};
 use crate::canvas::crisp::Crisp;
 use crate::canvas::pictures::{DocPages, PrintPage};
 
@@ -91,11 +91,14 @@ fn the_look_redraws_screen_pictures_but_not_print_previews() {
     assert_eq!(screen(Look::PLAIN), screen(striped.without_stripes()));
     let print = PrintPage { page: 0, grayscale: false };
     let preview = |look: Look| DocPages::new(&session, id).look(look).revision(&print, &request);
-    let everything = Look { crisp: Crisp::Strong, stripes: Stripes::Bgr, edges: Edges::Strong, snap: true, bold: true, hint: true };
+    let everything =
+        Look { crisp: Crisp::Strong, stripes: Stripes::Bgr, edges: Edges::Strong, snap: true, bold: true, hint: true, contrast: Contrast::Strong };
     assert_eq!(preview(Look::PLAIN), preview(everything));
     assert_ne!(screen(Look::PLAIN), screen(Look { snap: true, ..Look::PLAIN }));
     assert_ne!(screen(Look::PLAIN), screen(Look { bold: true, ..Look::PLAIN }));
     assert_ne!(screen(Look::PLAIN), screen(Look { hint: true, ..Look::PLAIN }));
+    assert_ne!(screen(Look::PLAIN), screen(Look { contrast: Contrast::Light, ..Look::PLAIN }));
+    assert_ne!(screen(Look { contrast: Contrast::Light, ..Look::PLAIN }), screen(Look { contrast: Contrast::Strong, ..Look::PLAIN }));
 }
 
 /// The page view's picture is drawn exactly as many pixels as the page takes on screen, not at the request's side

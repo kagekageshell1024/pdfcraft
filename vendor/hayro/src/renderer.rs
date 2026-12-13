@@ -2153,7 +2153,9 @@ impl Renderer {
         if let Some(clip_path) = clip_path.as_ref() {
             self.push_clip_path_inner(clip_path, FillRule::NonZero);
         }
-        self.ctx.stroke_path(path);
+        // PdfCraft JA patch: the edges of thin strokes drawn darker while tuning asks for it (`screen`).
+        let curve = crate::screen::thin_stroke_curve(transform, stroke_props.line_width);
+        vello_cpu::with_coverage_curve(curve, || self.ctx.stroke_path(path));
         if clip_path.is_some() {
             self.ctx.pop_clip_path();
         }
@@ -2205,14 +2207,18 @@ impl Renderer {
                     crate::hint::hinted_glyph(o, base_outline.as_ref(), transform * glyph_transform)
                         .unwrap_or((base_outline, transform * glyph_transform));
 
-                self.fill_path(
-                    base_outline.as_ref(),
-                    glyph_to_device,
-                    paint,
-                    FillRule::NonZero,
-                    // PdfCraft patch: glyph outlines are text for the reading-colours mapping.
-                    true,
-                );
+                // PdfCraft JA patch: the edges of small glyphs drawn darker while tuning asks for it (`screen`).
+                let curve = crate::screen::glyph_coverage_curve(base_outline.as_ref(), glyph_to_device);
+                vello_cpu::with_coverage_curve(curve, || {
+                    self.fill_path(
+                        base_outline.as_ref(),
+                        glyph_to_device,
+                        paint,
+                        FillRule::NonZero,
+                        // PdfCraft patch: glyph outlines are text for the reading-colours mapping.
+                        true,
+                    );
+                });
                 // PdfCraft JA patch: small glyphs a little bolder on screen (`screen`). Only in an opaque solid colour:
                 // a translucent outline over the translucent fill would show as a darker rim.
                 let opaque = matches!(paint, Paint::Color(c) if c.to_rgba().to_rgba8()[3] == u8::MAX);

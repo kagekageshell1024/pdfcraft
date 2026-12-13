@@ -689,7 +689,11 @@ impl PreferencesModel for Prefs<'_> {
                     d.crisp.crisp = level;
                 }
             }
-            (crate::canvas::sharper::STRIPES_ROW | crate::canvas::sharper::EDGES_ROW, PrefValue::Choice(id)) => {
+            // PdfCraft JA: 文字と細い線を濃く is a choice row of the same module.
+            (
+                crate::canvas::sharper::STRIPES_ROW | crate::canvas::sharper::EDGES_ROW | crate::canvas::sharper::CONTRAST_ROW,
+                PrefValue::Choice(id),
+            ) => {
                 crate::canvas::sharper::choose(&mut d.crisp, key, &id);
             }
             (crate::canvas::sharper::SNAP_ROW, PrefValue::Bool(v)) => d.crisp.snap = v,
@@ -1070,7 +1074,7 @@ impl Prefs<'_> {
             RowSpec::new("appearance.reading.line_art", tl!("Change the colour of line art as well as text"), RowKind::Bool(line_art))
                 .enabled(custom),
         ];
-        let [stripes, edges, snap, bold, hint] = crate::canvas::sharper::pref_rows(d.crisp);
+        let [stripes, edges, snap, bold, hint, contrast] = crate::canvas::sharper::pref_rows(d.crisp);
         let display = vec![
             crate::canvas::crisp::pref_row(d.crisp.crisp),
             stripes,
@@ -1078,6 +1082,7 @@ impl Prefs<'_> {
             snap,
             bold,
             hint,
+            contrast,
             RowSpec::new("appearance.edge_shadows", tl!("Show Page Edge Shadows"), RowKind::Bool(d.show_page_edge_shadows)),
             RowSpec::new("appearance.highlight_fields", tl!("Highlight fields"), RowKind::Bool(d.highlight_fields)),
         ];

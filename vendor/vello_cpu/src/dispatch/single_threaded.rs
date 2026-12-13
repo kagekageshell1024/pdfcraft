@@ -565,6 +565,9 @@ impl Dispatcher for SingleThreadedDispatcher {
         }
         let wide = &mut self.wide;
 
+        // PdfCraft JA patch: the coverage this fill adds goes through the thread's coverage curve, if one is set.
+        #[cfg(feature = "std")]
+        let first_alpha = self.strip_storage.alphas.len();
         // Convert path to coverage strips.
         self.strip_generator.generate_filled_path(
             path,
@@ -574,6 +577,10 @@ impl Dispatcher for SingleThreadedDispatcher {
             &mut self.strip_storage,
             self.clip_context.get(),
         );
+        #[cfg(feature = "std")]
+        if let Some(added) = self.strip_storage.alphas.get_mut(first_alpha..) {
+            crate::coverage::apply(added);
+        }
 
         // Generate coarse-level commands from strips (thread_idx 0 for single-threaded).
         wide.generate(
@@ -602,6 +609,9 @@ impl Dispatcher for SingleThreadedDispatcher {
         }
         let wide = &mut self.wide;
 
+        // PdfCraft JA patch: the coverage this stroke adds goes through the thread's coverage curve, if one is set.
+        #[cfg(feature = "std")]
+        let first_alpha = self.strip_storage.alphas.len();
         // Convert stroked path to coverage strips.
         self.strip_generator.generate_stroked_path(
             path,
@@ -611,6 +621,10 @@ impl Dispatcher for SingleThreadedDispatcher {
             &mut self.strip_storage,
             self.clip_context.get(),
         );
+        #[cfg(feature = "std")]
+        if let Some(added) = self.strip_storage.alphas.get_mut(first_alpha..) {
+            crate::coverage::apply(added);
+        }
 
         // Generate coarse-level commands from strips (thread_idx 0 for single-threaded).
         wide.generate(

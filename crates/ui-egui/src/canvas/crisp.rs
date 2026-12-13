@@ -18,7 +18,7 @@ use craft::ui::contract::Entry;
 use craft::ui::patterns::preferences::{RowKind, RowSpec};
 use egui::{Color32, ColorImage};
 
-use super::sharper::{Edges, Look, Stripes};
+use super::sharper::{Contrast, Edges, Look, Stripes};
 use crate::PdfCraftApp;
 
 /// The settings file, in the settings folder.
@@ -132,7 +132,15 @@ pub(crate) fn sharpen(image: &mut ColorImage, level: Crisp) {
 impl CrispDisplay {
     /// How the page pictures look.
     pub(crate) fn look(&self) -> Look {
-        Look { crisp: self.level, stripes: self.stripes, edges: self.edges, snap: self.snap, bold: self.bold, hint: self.hint }
+        Look {
+            crisp: self.level,
+            stripes: self.stripes,
+            edges: self.edges,
+            snap: self.snap,
+            bold: self.bold,
+            hint: self.hint,
+            contrast: self.contrast,
+        }
     }
 }
 
@@ -148,13 +156,24 @@ pub(crate) struct CrispDisplay {
     pub bold: bool,
     /// 文字を画素に合わせる; off until the desktop app reads the saved choice, as `level`.
     pub hint: bool,
+    /// 文字と細い線を濃く; off until the desktop app reads the saved choice, as `level`.
+    pub contrast: Contrast,
     /// Where the strength is saved; `None`: not saved (tests, the web).
     settings: Option<PathBuf>,
 }
 
 impl Default for CrispDisplay {
     fn default() -> Self {
-        Self { level: Crisp::Off, stripes: Stripes::Off, edges: Edges::Off, snap: false, bold: false, hint: false, settings: None }
+        Self {
+            level: Crisp::Off,
+            stripes: Stripes::Off,
+            edges: Edges::Off,
+            snap: false,
+            bold: false,
+            hint: false,
+            contrast: Contrast::Off,
+            settings: None,
+        }
     }
 }
 
@@ -168,13 +187,22 @@ struct Saved {
     snap: bool,
     bold: bool,
     hint: bool,
+    contrast: Contrast,
 }
 
 /// A fresh install's choices; also what a file saved before a choice was added gives it.
 impl Default for Saved {
     fn default() -> Self {
         let look = Look::default();
-        Self { level: look.crisp, stripes: look.stripes, edges: look.edges, snap: look.snap, bold: look.bold, hint: look.hint }
+        Self {
+            level: look.crisp,
+            stripes: look.stripes,
+            edges: look.edges,
+            snap: look.snap,
+            bold: look.bold,
+            hint: look.hint,
+            contrast: look.contrast,
+        }
     }
 }
 
@@ -212,8 +240,8 @@ impl PdfCraftApp {
     /// The desktop app: show pages with the saved strength (Medium when none is saved) and save changes to it.
     pub fn load_crisp_display(&mut self) {
         let Some(path) = settings_file() else { return };
-        let Saved { level, stripes, edges, snap, bold, hint } = read_saved(&path);
-        self.crisp = CrispDisplay { level, stripes, edges, snap, bold, hint, settings: Some(path) };
+        let Saved { level, stripes, edges, snap, bold, hint, contrast } = read_saved(&path);
+        self.crisp = CrispDisplay { level, stripes, edges, snap, bold, hint, contrast, settings: Some(path) };
     }
 
     /// Preferences: show pages with `look` and save it. Every page picture names its look in its revision, so the
@@ -223,8 +251,8 @@ impl PdfCraftApp {
             return;
         }
         let display = &mut self.crisp;
-        (display.level, display.stripes, display.edges, display.snap, display.bold, display.hint) =
-            (look.crisp, look.stripes, look.edges, look.snap, look.bold, look.hint);
+        (display.level, display.stripes, display.edges, display.snap, display.bold, display.hint, display.contrast) =
+            (look.crisp, look.stripes, look.edges, look.snap, look.bold, look.hint, look.contrast);
         self.save_look();
     }
 
@@ -232,7 +260,7 @@ impl PdfCraftApp {
     fn save_look(&self) {
         let Some(path) = &self.crisp.settings else { return };
         let d = &self.crisp;
-        let look = Saved { level: d.level, stripes: d.stripes, edges: d.edges, snap: d.snap, bold: d.bold, hint: d.hint };
+        let look = Saved { level: d.level, stripes: d.stripes, edges: d.edges, snap: d.snap, bold: d.bold, hint: d.hint, contrast: d.contrast };
         let saved = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| {
             let json = serde_json::to_vec_pretty(&look).map_err(std::io::Error::other)?;
             fs::write(path, json)

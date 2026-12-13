@@ -22,6 +22,7 @@ pub(crate) const EDGES_ROW: &str = "appearance.edges";
 pub(crate) const SNAP_ROW: &str = "appearance.snap_lines";
 pub(crate) const BOLD_ROW: &str = "appearance.bold_text";
 pub(crate) const HINT_ROW: &str = "appearance.hint_text";
+pub(crate) const CONTRAST_ROW: &str = "appearance.text_contrast";
 
 /// The most device pixels per point a picture is drawn for the stripes at (216 dpi): a 10 pt glyph is then 30 pixels
 /// tall, its stems several pixels wide.
@@ -133,6 +134,52 @@ impl Edges {
     }
 }
 
+/// How much darker the grey edges of small text and thin lines are drawn (文字と細い線を濃く): their shape stays as it
+/// is, thin strokes get a dark core.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Contrast {
+    Off,
+    Light,
+    /// What a fresh install starts with.
+    #[default]
+    Medium,
+    Strong,
+}
+
+impl Contrast {
+    pub(crate) const ALL: [Self; 4] = [Self::Off, Self::Light, Self::Medium, Self::Strong];
+
+    pub(crate) fn id(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Light => "light",
+            Self::Medium => "medium",
+            Self::Strong => "strong",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Off => text("オフ", "Off"),
+            Self::Light => text("弱", "Light"),
+            Self::Medium => text("中", "Medium"),
+            Self::Strong => text("強", "Strong"),
+        }
+    }
+
+    /// The render tag bits asking for this level.
+    fn tag(self) -> u64 {
+        let level: u64 = match self {
+            Self::Off => 0,
+            Self::Light => 1,
+            Self::Medium => 2,
+            Self::Strong => 3,
+        };
+        level << pdfcraft_render::TEXT_CONTRAST_SHIFT
+    }
+}
+
 /// Everything that changes how the screen pictures look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Look {
@@ -145,18 +192,30 @@ pub(crate) struct Look {
     pub bold: bool,
     /// Text fitted to the screen's pixels (docs/my-fork/drawing-display.md).
     pub hint: bool,
+    /// The edges of small text and thin lines drawn darker (docs/my-fork/drawing-display.md).
+    pub contrast: Contrast,
 }
 
 /// A fresh install's look.
 impl Default for Look {
     fn default() -> Self {
-        Self { crisp: Crisp::default(), stripes: Stripes::default(), edges: Edges::default(), snap: true, bold: true, hint: true }
+        Self {
+            crisp: Crisp::default(),
+            stripes: Stripes::default(),
+            edges: Edges::default(),
+            snap: true,
+            // Darker edges (`contrast`) keep small text solid without filling in the strokes of dense kanji.
+            bold: false,
+            hint: true,
+            contrast: Contrast::default(),
+        }
     }
 }
 
 impl Look {
     /// The pictures as the renderer draws them.
-    pub(crate) const PLAIN: Self = Self { crisp: Crisp::Off, stripes: Stripes::Off, edges: Edges::Off, snap: false, bold: false, hint: false };
+    pub(crate) const PLAIN: Self =
+        Self { crisp: Crisp::Off, stripes: Stripes::Off, edges: Edges::Off, snap: false, bold: false, hint: false, contrast: Contrast::Off };
 
     /// The render tag bits for a picture `scale` device pixels per point, shown turned `rotation` degrees clockwise.
     pub(crate) fn tag(self, rotation: u16, scale: f32) -> u64 {
@@ -170,7 +229,7 @@ impl Look {
         if self.hint {
             tag |= pdfcraft_render::HINT_TEXT_TAG;
         }
-        tag
+        tag | self.contrast.tag()
     }
 
     /// This look without the stripes, for pictures shown scaled (thumbnails, the page grid).
@@ -180,11 +239,12 @@ impl Look {
     }
 }
 
-/// The Preferences rows for the stripes, the edges, snapping, bold text and fitted text (Appearance); not shown on the
-/// web.
-pub(crate) fn pref_rows(look: Look) -> [RowSpec<'static>; 5] {
+/// The Preferences rows for the stripes, the edges, snapping, bold text, fitted text and darker text and lines
+/// (Appearance); not shown on the web.
+pub(crate) fn pref_rows(look: Look) -> [RowSpec<'static>; 6] {
     let stripes: Vec<Entry<&'static str>> = Stripes::ALL.into_iter().map(|s| Entry::new(s.id(), s.label().to_string())).collect();
     let edges: Vec<Entry<&'static str>> = Edges::ALL.into_iter().map(|e| Entry::new(e.id(), e.label().to_string())).collect();
+    let contrast: Vec<Entry<&'static str>> = Contrast::ALL.into_iter().map(|c| Entry::new(c.id(), c.label().to_string())).collect();
     [
         RowSpec::new(STRIPES_ROW, text("サブピクセル表示（液晶向け）", "Subpixel display (LCD)"), RowKind::choice(look.stripes.id(), stripes))
             .help(text(
@@ -216,6 +276,16 @@ pub(crate) fn pref_rows(look: Look) -> [RowSpec<'static>; 5] {
                 "Places the horizontal strokes and the top and bottom of letters on whole pixels, so text looks less blurred. Letter widths and spacing don't change. Applies to TrueType and OpenType text.",
             ))
             .visible(cfg!(not(target_arch = "wasm32"))),
+        RowSpec::new(
+            CONTRAST_ROW,
+            text("文字と細い線を濃く（コントラスト）", "Darker text and thin lines (contrast)"),
+            RowKind::choice(look.contrast.id(), contrast),
+        )
+        .help(text(
+            "小さい文字と細い線の縁の灰色を濃くして、芯が黒く見えるようにします。形は太らないので、画数の多い漢字もつぶれません。斜めの線や円もくっきりします。塗りつぶしと画像は変わりません。",
+            "Darkens the grey edges of small text and thin lines so they get a dark core. Nothing grows, so dense characters don't fill in. Slanted lines and circles look crisper too. Fills and images don't change.",
+        ))
+        .visible(cfg!(not(target_arch = "wasm32"))),
     ]
 }
 
@@ -224,6 +294,7 @@ pub(crate) fn choose(look: &mut Look, key: &str, id: &str) {
     match key {
         STRIPES_ROW => look.stripes = Stripes::ALL.into_iter().find(|s| s.id() == id).unwrap_or(look.stripes),
         EDGES_ROW => look.edges = Edges::ALL.into_iter().find(|e| e.id() == id).unwrap_or(look.edges),
+        CONTRAST_ROW => look.contrast = Contrast::ALL.into_iter().find(|c| c.id() == id).unwrap_or(look.contrast),
         _ => {}
     }
 }

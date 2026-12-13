@@ -145,6 +145,9 @@ extern crate std;
 compile_error!("vello_cpu must have at least one of the u8 or f32 pipelines enabled");
 
 mod render;
+// PdfCraft JA patch: the coverage curve for glyph edges.
+#[cfg(feature = "std")]
+mod coverage;
 
 mod dispatch;
 mod filter;
@@ -161,6 +164,8 @@ pub mod layer_manager;
 #[doc(hidden)]
 pub mod region;
 
+#[cfg(feature = "std")]
+pub use coverage::with_coverage_curve;
 pub use render::{RenderContext, RenderSettings, Resources};
 // Note: The first one is not something that should be
 // exposed, but is currently needed by vello_sparse_tests.

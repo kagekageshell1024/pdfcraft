@@ -11,8 +11,11 @@
 - 写しに加えた変更（図面向けの画面表示、[drawing-display.md](drawing-display.md)）:
   - `vendor/hayro/src/screen.rs`、`vendor/hayro/src/hint.rs`（新しいファイル）
   - `vendor/hayro/src/lib.rs` の `mod screen;`、`mod hint;` と `pub use screen::…`
-  - `vendor/hayro/src/renderer.rs` の `PdfCraft JA patch` と書いた4か所（`set_stroke_properties`、`stroke_path`、
-    `fill_glyph` の2か所）
+  - `vendor/hayro/src/renderer.rs` の `PdfCraft JA patch` と書いた6か所（`set_stroke_properties`、`stroke_path` の2か所、
+    `fill_glyph` の3か所）
+  - `vendor/vello_cpu/src/coverage.rs`（新しいファイル）と、`vendor/vello_cpu/src/lib.rs`・`src/dispatch/single_threaded.rs` の
+    `PdfCraft JA patch` と書いた部分（文字と細い線を濃く。`vendor/vello_cpu` は本家の PdfCraft にもある写しなので、
+    本家がここを変えたら、この部分を当て直します）
   - `vendor/hayro/Cargo.toml` の `[dependencies.skrifa]`（`hint.rs` が使います。hayro-interpret と同じ版にそろえます）と、
     `Cargo.lock` の `hayro` の項目の `"skrifa 0.47.0"`
 
