@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::{BOLD_TEXT_TAG, LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG, SNAP_STROKES_TAG};
+use super::{BOLD_TEXT_TAG, HINT_TEXT_TAG, LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG, SNAP_STROKES_TAG};
 use crate::{PageRenderer, RenderConfig, RenderRequest, RenderedPage, RequestKind, Tile};
 
 /// A 40 × 40 pt page whose content is `content`, with Helvetica as /F1.
@@ -141,4 +141,41 @@ fn bold_text_holds_more_ink() {
     assert!(bold > plain + plain / 10, "{bold} against {plain}");
     let lines = page(UPRIGHT);
     assert_eq!(pixels(&render(&lines, 0, None)), pixels(&render(&lines, BOLD_TEXT_TAG, None)), "lines are not text");
+}
+
+/// A 40 × 40 pt page whose content is `content`, with Inter embedded as the TrueType font /F1.
+fn page_with_inter(content: &str) -> Arc<Vec<u8>> {
+    let font = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
+    let mut pdf = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n".to_vec();
+    pdf.extend_from_slice(b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] /Contents 4 0 R\n");
+    pdf.extend_from_slice(b"/Resources << /Font << /F1 5 0 R >> >> >> endobj\n");
+    pdf.extend_from_slice(format!("4 0 obj << /Length {} >> stream\n{content}\nendstream endobj\n", content.len()).as_bytes());
+    pdf.extend_from_slice(b"5 0 obj << /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >> endobj\n");
+    pdf.extend_from_slice(b"6 0 obj << /Type /FontDescriptor /FontName /Inter /Flags 32 /FontBBox [-800 -300 2400 1000] /ItalicAngle 0\n");
+    pdf.extend_from_slice(b"/Ascent 969 /Descent -242 /CapHeight 727 /StemV 80 /FontFile2 7 0 R >> endobj\n");
+    pdf.extend_from_slice(format!("7 0 obj << /Length {0} /Length1 {0} >> stream\n", font.len()).as_bytes());
+    pdf.extend_from_slice(font);
+    pdf.extend_from_slice(b"\nendstream endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n");
+    Arc::new(pdf)
+}
+
+/// How many pixels are partly covered: neither the paper nor full ink.
+fn greys(p: &RenderedPage) -> usize {
+    pixels(p).iter().filter(|px| (32..=223).contains(&px[1])).count()
+}
+
+/// Text in an embedded TrueType font fitted to the pixels leaves fewer partly covered pixels: the tops, bottoms and
+/// crossbars of its letters fill whole pixel rows. Text in a font with no tables to hint (the standard Helvetica)
+/// and lines are drawn as before.
+#[test]
+fn hinted_text_fills_whole_pixels() {
+    let text = "BT /F1 7 Tf 2 20.37 Td (EEEE) Tj ET";
+    let pdf = page_with_inter(text);
+    let (plain, hinted) = (render(&pdf, 0, None), render(&pdf, HINT_TEXT_TAG, None));
+    assert!(ink(&plain) > 0, "the text is drawn");
+    assert!(greys(&hinted) < greys(&plain), "{} against {}", greys(&hinted), greys(&plain));
+    let standard = page(text);
+    assert_eq!(pixels(&render(&standard, 0, None)), pixels(&render(&standard, HINT_TEXT_TAG, None)), "Helvetica is not hinted");
+    let lines = page(UPRIGHT);
+    assert_eq!(pixels(&render(&lines, 0, None)), pixels(&render(&lines, HINT_TEXT_TAG, None)), "lines are not text");
 }

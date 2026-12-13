@@ -62,6 +62,8 @@ use vello_cpu::{Level, Pixmap, RenderMode};
 mod renderer;
 /// PdfCraft JA patch: screen tuning for drawings.
 mod screen;
+/// PdfCraft JA patch: glyphs fitted to the screen's pixels.
+mod hint;
 
 pub use screen::{ScreenTuning, with_screen_tuning};
 /// PdfCraft patch: exported for its regression test.

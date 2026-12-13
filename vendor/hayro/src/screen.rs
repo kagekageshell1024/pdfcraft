@@ -13,6 +13,7 @@
 //!   [`SNAP_FROM`] screen pixels long is touched: drawings often draw their text as short strokes, and snapped,
 //!   their letters fill in.
 //! - Small outline glyphs are drawn a little bolder, by stroking their outline after filling it.
+//! - Outline glyphs are fitted to the screen's pixels (`hint`).
 
 use std::cell::Cell;
 
@@ -29,11 +30,13 @@ pub struct ScreenTuning {
     /// How much bolder small outline glyphs are drawn, in screen pixels of outline stroke (half on each side); 0
     /// draws them as they are.
     pub text_bold: f64,
+    /// Fit outline glyphs to the screen's pixels (`hint`).
+    pub hint_text: bool,
 }
 
 impl Default for ScreenTuning {
     fn default() -> Self {
-        Self { grid: [1.0, 1.0], snap_strokes: false, text_bold: 0.0 }
+        Self { grid: [1.0, 1.0], snap_strokes: false, text_bold: 0.0, hint_text: false }
     }
 }
 
@@ -61,12 +64,12 @@ pub fn with_screen_tuning<R>(tuning: Option<ScreenTuning>, render: impl FnOnce()
     render()
 }
 
-fn current() -> Option<ScreenTuning> {
+pub(crate) fn current() -> Option<ScreenTuning> {
     TUNING.with(Cell::get)
 }
 
 /// `transform` (to device pixels) followed by the step from device pixels to screen pixels.
-fn to_screen(transform: Affine, grid: [f64; 2]) -> Affine {
+pub(crate) fn to_screen(transform: Affine, grid: [f64; 2]) -> Affine {
     Affine::scale_non_uniform(1.0 / grid[0], 1.0 / grid[1]) * transform
 }
 
@@ -244,7 +247,7 @@ mod tests {
 
     #[test]
     fn stripes_count_three_device_pixels_a_screen_pixel() {
-        let tuning = ScreenTuning { grid: [3.0, 1.0], snap_strokes: true, text_bold: 0.0 };
+        let tuning = ScreenTuning { grid: [3.0, 1.0], snap_strokes: true, ..ScreenTuning::default() };
         let stretched = Affine::scale_non_uniform(6.0, 2.0);
         let (path, width) = with_screen_tuning(Some(tuning), || snapped_stroke(&line((10.3, 0.0), (10.3, 40.0)), stretched, 0.0)).expect("snapped");
         assert_eq!(width, 0.5, "one screen pixel");

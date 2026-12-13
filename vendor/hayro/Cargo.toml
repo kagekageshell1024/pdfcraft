@@ -64,6 +64,10 @@ version = "0.13.0"
 [dependencies.log]
 version = "0.4"
 
+# PdfCraft JA patch: glyph outlines hinted for the screen (`src/hint.rs`); the version hayro-interpret uses.
+[dependencies.skrifa]
+version = "0.47.0"
+
 [dependencies.pic-scale]
 version = "0.7.9"
 features = [

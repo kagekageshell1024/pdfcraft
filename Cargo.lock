@@ -4184,6 +4184,7 @@ dependencies = [
  "kurbo 0.13.1",
  "log",
  "pic-scale",
+ "skrifa 0.47.0",
  "vello_cpu 0.0.8",
 ]
 

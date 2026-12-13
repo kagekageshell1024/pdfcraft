@@ -2200,10 +2200,14 @@ impl Renderer {
         match glyph {
             Glyph::Outline(o) => {
                 let base_outline = self.cached_outline(o);
+                // PdfCraft JA patch: the glyph fitted to the screen's pixels while tuning asks for it (`hint`).
+                let (base_outline, glyph_to_device) =
+                    crate::hint::hinted_glyph(o, base_outline.as_ref(), transform * glyph_transform)
+                        .unwrap_or((base_outline, transform * glyph_transform));
 
                 self.fill_path(
                     base_outline.as_ref(),
-                    transform * glyph_transform,
+                    glyph_to_device,
                     paint,
                     FillRule::NonZero,
                     // PdfCraft patch: glyph outlines are text for the reading-colours mapping.
@@ -2213,11 +2217,11 @@ impl Renderer {
                 // a translucent outline over the translucent fill would show as a darker rim.
                 let opaque = matches!(paint, Paint::Color(c) if c.to_rgba().to_rgba8()[3] == u8::MAX);
                 if let Some(line_width) = opaque
-                    .then(|| crate::screen::bold_outline_width(base_outline.as_ref(), transform * glyph_transform))
+                    .then(|| crate::screen::bold_outline_width(base_outline.as_ref(), glyph_to_device))
                     .flatten()
                 {
                     let bold = StrokeProps { line_width, line_join: kurbo::Join::Round, ..StrokeProps::default() };
-                    self.stroke_path(base_outline.as_ref(), transform * glyph_transform, paint, &bold, true);
+                    self.stroke_path(base_outline.as_ref(), glyph_to_device, paint, &bold, true);
                 }
             }
             Glyph::Type3(s) => {

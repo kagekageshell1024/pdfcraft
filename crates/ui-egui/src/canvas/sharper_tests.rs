@@ -91,10 +91,11 @@ fn the_look_redraws_screen_pictures_but_not_print_previews() {
     assert_eq!(screen(Look::PLAIN), screen(striped.without_stripes()));
     let print = PrintPage { page: 0, grayscale: false };
     let preview = |look: Look| DocPages::new(&session, id).look(look).revision(&print, &request);
-    let everything = Look { crisp: Crisp::Strong, stripes: Stripes::Bgr, edges: Edges::Strong, snap: true, bold: true };
+    let everything = Look { crisp: Crisp::Strong, stripes: Stripes::Bgr, edges: Edges::Strong, snap: true, bold: true, hint: true };
     assert_eq!(preview(Look::PLAIN), preview(everything));
     assert_ne!(screen(Look::PLAIN), screen(Look { snap: true, ..Look::PLAIN }));
     assert_ne!(screen(Look::PLAIN), screen(Look { bold: true, ..Look::PLAIN }));
+    assert_ne!(screen(Look::PLAIN), screen(Look { hint: true, ..Look::PLAIN }));
 }
 
 /// The page view's picture is drawn exactly as many pixels as the page takes on screen, not at the request's side

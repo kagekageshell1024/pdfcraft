@@ -9,9 +9,12 @@
 - ルートの `Cargo.toml` の `[patch.crates-io]` で `hayro = { path = "vendor/hayro" }` にしています。
   本家では、ここが `hayro = { git = "https://github.com/storytold/craft-libs", rev = "…" }` です。
 - 写しに加えた変更（図面向けの画面表示、[drawing-display.md](drawing-display.md)）:
-  - `vendor/hayro/src/screen.rs`（新しいファイル）
-  - `vendor/hayro/src/lib.rs` の `mod screen;` と `pub use screen::…`
-  - `vendor/hayro/src/renderer.rs` の `PdfCraft JA patch` と書いた3か所（`set_stroke_properties`、`stroke_path`、`fill_glyph`）
+  - `vendor/hayro/src/screen.rs`、`vendor/hayro/src/hint.rs`（新しいファイル）
+  - `vendor/hayro/src/lib.rs` の `mod screen;`、`mod hint;` と `pub use screen::…`
+  - `vendor/hayro/src/renderer.rs` の `PdfCraft JA patch` と書いた4か所（`set_stroke_properties`、`stroke_path`、
+    `fill_glyph` の2か所）
+  - `vendor/hayro/Cargo.toml` の `[dependencies.skrifa]`（`hint.rs` が使います。hayro-interpret と同じ版にそろえます）と、
+    `Cargo.lock` の `hayro` の項目の `"skrifa 0.47.0"`
 
 ### 本家の更新を取り込むときにすること
 
@@ -20,7 +23,7 @@
 2. **変わっていたら、描画部を写し直す:**
    1. 新しい rev の craft-libs から `vendor/hayro` を写し直します（`Cargo.toml`、`Cargo.toml.orig`、`LICENSE-*`、`README.md`、
       `SOURCE.json`、`src/lib.rs`、`src/renderer.rs`、`examples/render.rs`）。
-   2. 上の変更をもう一度入れます。`screen.rs` はそのまま戻せます。`lib.rs` と `renderer.rs` は、`PdfCraft JA patch` の
+   2. 上の変更をもう一度入れます。`screen.rs` と `hint.rs` はそのまま戻せます。`lib.rs` と `renderer.rs` は、`PdfCraft JA patch` の
       部分を当て直します。
 3. **取り込み時の衝突を解く:** 本家の `Cargo.toml` は hayro を git から読む形のままなので、取り込むと衝突することがあります。
    - `hayro` の行は `path = "vendor/hayro"` のまま残し、ほかの行（`hayro-interpret` など）は本家の新しい rev にそろえます。

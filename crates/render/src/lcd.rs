@@ -27,6 +27,8 @@ pub const LCD_REVERSED_TAG: u64 = 1 << 54;
 pub const SNAP_STROKES_TAG: u64 = 1 << 53;
 /// The tag bit asking for small outline glyphs to be drawn a little bolder.
 pub const BOLD_TEXT_TAG: u64 = 1 << 52;
+/// The tag bit asking for outline glyphs to be fitted to the screen's pixels (hayro's `hint` patch).
+pub const HINT_TEXT_TAG: u64 = 1 << 51;
 
 /// How much bolder small glyphs are drawn, in screen pixels of outline stroke (half on each side).
 const BOLD_PIXELS: f64 = 0.35;
@@ -61,14 +63,15 @@ impl Lcd {
 pub(crate) fn tuning(tag: u64, lcd: Option<Lcd>) -> Option<hayro::ScreenTuning> {
     let snap_strokes = tag & SNAP_STROKES_TAG != 0;
     let bold = tag & BOLD_TEXT_TAG != 0;
-    if lcd.is_none() && !snap_strokes && !bold {
+    let hint_text = tag & HINT_TEXT_TAG != 0;
+    if lcd.is_none() && !snap_strokes && !bold && !hint_text {
         return None;
     }
     let mut grid = [1.0, 1.0];
     if let Some(lcd) = lcd {
         grid[lcd.axis()] = TIMES as f64;
     }
-    Some(hayro::ScreenTuning { grid, snap_strokes, text_bold: if bold { BOLD_PIXELS } else { 0.0 } })
+    Some(hayro::ScreenTuning { grid, snap_strokes, text_bold: if bold { BOLD_PIXELS } else { 0.0 }, hint_text })
 }
 
 /// `options` drawing three times as finely across `lcd`'s stripes; `options` as they are, with no stripes, when there
