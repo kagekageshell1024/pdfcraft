@@ -7,13 +7,8 @@ use std::process::Command;
 use serde_json::Value;
 
 const SHARED_REV: &str = "9888a585552d872ec94734daf064f96a0a25c41e";
-const PACKAGES: &[(&str, &str)] = &[
-    ("craft-pdf", "0.1.0"),
-    ("hayro-interpret", "0.7.0"),
-    ("hayro-syntax", "0.7.2"),
-    ("hayro-jbig2", "0.3.0"),
-    ("hayro-cmap", "0.1.0"),
-];
+const PACKAGES: &[(&str, &str)] =
+    &[("craft-pdf", "0.1.0"), ("hayro-interpret", "0.7.0"), ("hayro-syntax", "0.7.2"), ("hayro-jbig2", "0.3.0"), ("hayro-cmap", "0.1.0")];
 
 pub fn run(root: &Path) -> Result<(), String> {
     let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
