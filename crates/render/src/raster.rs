@@ -494,7 +494,10 @@ fn render_page<'a>(
         preview_settings.preview = req.preview;
         // A print preview shows what prints, and printing is not the View event.
         preview_settings.view_auto_state &= req.tag & PRINT_TAG == 0;
-        shared_raster::render_into(page, cache, &preview_settings, &options, pixels.bytes_mut()).map_err(|error| match error {
+        // PdfCraft JA: thin strokes, snapping and bold text tuned for the screen when the request asks (lcd.rs).
+        let tuning = crate::lcd::tuning(req.tag, lcd);
+        let draw = || shared_raster::render_into(page, cache, &preview_settings, &options, pixels.bytes_mut());
+        hayro::with_screen_tuning(tuning, draw).map_err(|error| match error {
             shared_raster::Error::BackendPanic => (format!("renderer crashed on page {}", req.page.saturating_add(1)), true),
             other => (other.to_string(), false),
         })?;

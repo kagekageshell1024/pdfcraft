@@ -692,6 +692,8 @@ impl PreferencesModel for Prefs<'_> {
             (crate::canvas::sharper::STRIPES_ROW | crate::canvas::sharper::EDGES_ROW, PrefValue::Choice(id)) => {
                 crate::canvas::sharper::choose(&mut d.crisp, key, &id);
             }
+            (crate::canvas::sharper::SNAP_ROW, PrefValue::Bool(v)) => d.crisp.snap = v,
+            (crate::canvas::sharper::BOLD_ROW, PrefValue::Bool(v)) => d.crisp.bold = v,
             ("appearance.edge_shadows", PrefValue::Bool(v)) => d.show_page_edge_shadows = v,
             ("view.form_reminder", PrefValue::Bool(v)) => d.show_form_field_reminder = v,
             ("appearance.highlight_fields", PrefValue::Bool(v)) => d.highlight_fields = v,
@@ -1066,11 +1068,13 @@ impl Prefs<'_> {
             RowSpec::new("appearance.reading.line_art", tl!("Change the colour of line art as well as text"), RowKind::Bool(line_art))
                 .enabled(custom),
         ];
-        let [stripes, edges] = crate::canvas::sharper::pref_rows(d.crisp);
+        let [stripes, edges, snap, bold] = crate::canvas::sharper::pref_rows(d.crisp);
         let display = vec![
             crate::canvas::crisp::pref_row(d.crisp.crisp),
             stripes,
             edges,
+            snap,
+            bold,
             RowSpec::new("appearance.edge_shadows", tl!("Show Page Edge Shadows"), RowKind::Bool(d.show_page_edge_shadows)),
             RowSpec::new("appearance.highlight_fields", tl!("Highlight fields"), RowKind::Bool(d.highlight_fields)),
         ];

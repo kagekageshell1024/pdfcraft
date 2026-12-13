@@ -1,0 +1,47 @@
+# 本家（storytold/pdfcraft・craft-libs）を取り込むときの注意
+
+このフォークは、本家とちがうところがいくつかあります。本家の更新を取り込むときは、次を確認してください。
+
+## 1. 描画部（hayro）はこのフォークの写しを使っている
+
+- 描画部は、本家が使う共有ライブラリ craft-libs の `vendor/hayro` を、`vendor/hayro` に写したものです。
+  写した元は craft-libs の rev `9888a585552d872ec94734daf064f96a0a25c41e` です。
+- ルートの `Cargo.toml` の `[patch.crates-io]` で `hayro = { path = "vendor/hayro" }` にしています。
+  本家では、ここが `hayro = { git = "https://github.com/storytold/craft-libs", rev = "…" }` です。
+- 写しに加えた変更（図面向けの画面表示、[drawing-display.md](drawing-display.md)）:
+  - `vendor/hayro/src/screen.rs`（新しいファイル）
+  - `vendor/hayro/src/lib.rs` の `mod screen;` と `pub use screen::…`
+  - `vendor/hayro/src/renderer.rs` の `PdfCraft JA patch` と書いた3か所（`set_stroke_properties`、`stroke_path`、`fill_glyph`）
+
+### 本家の更新を取り込むときにすること
+
+1. **craft-libs の rev が変わったか確かめる:** 本家の `Cargo.toml` の `[patch.crates-io]` にある rev が変わったかを見ます。
+   - 変わっていなければ、描画部については何もしなくてかまいません。
+2. **変わっていたら、描画部を写し直す:**
+   1. 新しい rev の craft-libs から `vendor/hayro` を写し直します（`Cargo.toml`、`Cargo.toml.orig`、`LICENSE-*`、`README.md`、
+      `SOURCE.json`、`src/lib.rs`、`src/renderer.rs`、`examples/render.rs`）。
+   2. 上の変更をもう一度入れます。`screen.rs` はそのまま戻せます。`lib.rs` と `renderer.rs` は、`PdfCraft JA patch` の
+      部分を当て直します。
+3. **取り込み時の衝突を解く:** 本家の `Cargo.toml` は hayro を git から読む形のままなので、取り込むと衝突することがあります。
+   - `hayro` の行は `path = "vendor/hayro"` のまま残し、ほかの行（`hayro-interpret` など）は本家の新しい rev にそろえます。
+4. **チェックの rev をそろえる:** `xtask/src/pdf_deps.rs` の `SHARED_REV` を新しい rev にそろえます。
+   - このファイルは、hayro がフォークの写し（`vendor/hayro`）から来ることを確かめるように変えてあります。
+5. **`Cargo.lock` を確かめる:** `hayro` の項目には `source` の行がありません（写しを使うため）。
+   - 本家の `Cargo.lock` を取り込むと `source = "git+…"` が戻ることがあるので、その行は消します。
+6. **ビルドとテストで確かめる:** ビルドとテスト（CI）が通ることを確かめます。
+   - 描画部のテストは `crates/render/src/lcd_tests.rs` です。
+   - 画面側のテストは `crates/ui-egui/src/canvas/sharper_tests.rs` です。
+
+## 2. ほかに本家とちがうところ
+
+本家と同じファイルにこのフォークが手を入れたところには、`PdfCraft JA` と書いたコメントがあります。
+取り込みで衝突したら、そのコメントを目印に、このフォークの変更を残してください。
+
+主なもの（`docs/my-fork/` に説明があります）:
+
+- 文字と線をくっきり表示・サブピクセル表示・輪郭を強調・図面向けの表示（`crates/ui-egui/src/canvas/crisp.rs`、`sharper.rs`、
+  `crates/render/src/lcd.rs`）
+- 線種と雲形（`crates/annot/src/line_style.rs`）
+- 「PdfCraftに出力」プリンター（`print-to-pdfcraft.md`）
+- 日本語のヘッダー・フッター・透かし（`crates/edit/src/marks.rs`、`apply.rs`）
+- アプリ名「PdfCraft JA」、exe 名 `pdfcraftJA.exe`（`.github/workflows/my-windows-build.yml`）

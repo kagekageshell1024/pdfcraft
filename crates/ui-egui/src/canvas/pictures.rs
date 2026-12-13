@@ -219,7 +219,7 @@ impl<'a> DocPages<'a> {
         // Installed faces draw on screen only: a print preview must match the printout.
         let config = if print.is_some() { self.config.clone() } else { self.config.clone().on_screen() };
         let look = self.look_for(print);
-        let tag = if print.is_some() { PRINT_TAG } else { look.stripes.tag(rotation, scale) };
+        let tag = if print.is_some() { PRINT_TAG } else { look.tag(rotation, scale) };
         let whole_page = tile.is_none();
         ThumbRender::Later(Box::new(move |cancel| {
             if cancel.is_cancelled() {

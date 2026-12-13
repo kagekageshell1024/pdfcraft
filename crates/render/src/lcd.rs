@@ -22,6 +22,15 @@ pub const LCD_VERTICAL_TAG: u64 = 1 << 55;
 /// green, blue.
 pub const LCD_REVERSED_TAG: u64 = 1 << 54;
 
+/// The tag bit asking for thin strokes across or down the screen to be snapped to whole screen pixels (hayro's
+/// `screen` patch; docs/my-fork/drawing-display.md).
+pub const SNAP_STROKES_TAG: u64 = 1 << 53;
+/// The tag bit asking for small outline glyphs to be drawn a little bolder.
+pub const BOLD_TEXT_TAG: u64 = 1 << 52;
+
+/// How much bolder small glyphs are drawn, in screen pixels of outline stroke (half on each side).
+const BOLD_PIXELS: f64 = 0.35;
+
 /// How many samples a pixel is drawn from across the stripes: one per stripe.
 const TIMES: usize = 3;
 /// The low-pass filter over five neighbouring samples, in 256ths; it sums to 256.
@@ -44,6 +53,22 @@ impl Lcd {
     fn axis(self) -> usize {
         usize::from(self.vertical)
     }
+}
+
+/// The renderer's screen tuning for a request tagged `tag` whose picture is drawn for the stripes `lcd` (as
+/// [`stretched`] left them); `None` when the request asks for none of it, so it draws exactly as before. A picture
+/// for the stripes always has one, so its thin strokes stay a screen pixel wide rather than a device pixel.
+pub(crate) fn tuning(tag: u64, lcd: Option<Lcd>) -> Option<hayro::ScreenTuning> {
+    let snap_strokes = tag & SNAP_STROKES_TAG != 0;
+    let bold = tag & BOLD_TEXT_TAG != 0;
+    if lcd.is_none() && !snap_strokes && !bold {
+        return None;
+    }
+    let mut grid = [1.0, 1.0];
+    if let Some(lcd) = lcd {
+        grid[lcd.axis()] = TIMES as f64;
+    }
+    Some(hayro::ScreenTuning { grid, snap_strokes, text_bold: if bold { BOLD_PIXELS } else { 0.0 } })
 }
 
 /// `options` drawing three times as finely across `lcd`'s stripes; `options` as they are, with no stripes, when there

@@ -19,6 +19,8 @@ use super::crisp::Crisp;
 /// The Preferences row keys (Appearance).
 pub(crate) const STRIPES_ROW: &str = "appearance.stripes";
 pub(crate) const EDGES_ROW: &str = "appearance.edges";
+pub(crate) const SNAP_ROW: &str = "appearance.snap_lines";
+pub(crate) const BOLD_ROW: &str = "appearance.bold_text";
 
 /// The most device pixels per point a picture is drawn for the stripes at (216 dpi): a 10 pt glyph is then 30 pixels
 /// tall, its stems several pixels wide.
@@ -131,17 +133,39 @@ impl Edges {
 }
 
 /// Everything that changes how the screen pictures look.
-/// Its default is a fresh install's look.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Look {
     pub crisp: Crisp,
     pub stripes: Stripes,
     pub edges: Edges,
+    /// Thin strokes across or down the screen snapped to whole pixels (docs/my-fork/drawing-display.md).
+    pub snap: bool,
+    /// Small text drawn a little bolder.
+    pub bold: bool,
+}
+
+/// A fresh install's look.
+impl Default for Look {
+    fn default() -> Self {
+        Self { crisp: Crisp::default(), stripes: Stripes::default(), edges: Edges::default(), snap: true, bold: true }
+    }
 }
 
 impl Look {
     /// The pictures as the renderer draws them.
-    pub(crate) const PLAIN: Self = Self { crisp: Crisp::Off, stripes: Stripes::Off, edges: Edges::Off };
+    pub(crate) const PLAIN: Self = Self { crisp: Crisp::Off, stripes: Stripes::Off, edges: Edges::Off, snap: false, bold: false };
+
+    /// The render tag bits for a picture `scale` device pixels per point, shown turned `rotation` degrees clockwise.
+    pub(crate) fn tag(self, rotation: u16, scale: f32) -> u64 {
+        let mut tag = self.stripes.tag(rotation, scale);
+        if self.snap {
+            tag |= pdfcraft_render::SNAP_STROKES_TAG;
+        }
+        if self.bold {
+            tag |= pdfcraft_render::BOLD_TEXT_TAG;
+        }
+        tag
+    }
 
     /// This look without the stripes, for pictures shown scaled (thumbnails, the page grid).
     #[must_use]
@@ -150,8 +174,8 @@ impl Look {
     }
 }
 
-/// The Preferences rows for the stripes and the edges (Appearance); not shown on the web.
-pub(crate) fn pref_rows(look: Look) -> [RowSpec<'static>; 2] {
+/// The Preferences rows for the stripes, the edges, snapping and bold text (Appearance); not shown on the web.
+pub(crate) fn pref_rows(look: Look) -> [RowSpec<'static>; 4] {
     let stripes: Vec<Entry<&'static str>> = Stripes::ALL.into_iter().map(|s| Entry::new(s.id(), s.label().to_string())).collect();
     let edges: Vec<Entry<&'static str>> = Edges::ALL.into_iter().map(|e| Entry::new(e.id(), e.label().to_string())).collect();
     [
@@ -165,6 +189,18 @@ pub(crate) fn pref_rows(look: Look) -> [RowSpec<'static>; 2] {
             .help(text(
                 "文字や線の輪郭の明暗の差を強めます。強くすると縁に白いふちが出ることがあります。",
                 "Strengthens the contrast at text and line edges. Strong settings can show a light rim along edges.",
+            ))
+            .visible(cfg!(not(target_arch = "wasm32"))),
+        RowSpec::new(SNAP_ROW, text("細い線を画素にそろえる（図面向け）", "Snap thin lines to pixels (drawings)"), RowKind::Bool(look.snap))
+            .help(text(
+                "横・縦の細い線を画素の位置にそろえ、2画素にまたがった薄い線ではなく、1画素のはっきりした線で表示します。斜めの線や曲線の形は変わりません。",
+                "Places thin horizontal and vertical lines on whole pixels, so they show as one solid pixel instead of two faint ones. Slanted and curved lines keep their shape.",
+            ))
+            .visible(cfg!(not(target_arch = "wasm32"))),
+        RowSpec::new(BOLD_ROW, text("小さい文字を少し太く", "Slightly bolder small text"), RowKind::Bool(look.bold))
+            .help(text(
+                "小さい文字の輪郭をわずかに太らせて、かすれを減らします。大きい文字は変わりません。",
+                "Thickens the outline of small text slightly so it looks less faint. Large text doesn't change.",
             ))
             .visible(cfg!(not(target_arch = "wasm32"))),
     ]

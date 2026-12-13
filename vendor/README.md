@@ -223,3 +223,10 @@ resampled with its mask like any other image. Covered by
 | #5178 | Read OpenType-wrapped CFF programs for embedded simple fonts. | `open_type_cff_simple_font` |
 | #5199 | Preserve gray under nonseparable Color blending in vello_cpu. | `nonseparable_gray` |
 | #5228 | Blend supported isolated DeviceCMYK groups in their ink space. | `raster::tests::isolated_cmyk_groups` |
+
+## PdfCraft JA: hayro
+
+`vendor/hayro` is a copy of storytold/craft-libs `vendor/hayro` at rev `9888a585552d872ec94734daf064f96a0a25c41e`,
+with this fork's screen tuning for drawings (`src/screen.rs` and the `PdfCraft JA patch` notes in `src/lib.rs` and
+`src/renderer.rs`; docs/my-fork/drawing-display.md). `SOURCE.json` is craft-libs' record and is not updated for
+those changes. What to do when the craft-libs rev moves: docs/my-fork/upstream-sync.md.
