@@ -213,23 +213,14 @@ impl PdfCraftApp {
         self.crisp = CrispDisplay { level, stripes, edges, snap, bold, settings: Some(path) };
     }
 
-    /// Preferences: show pages with `look` and save it.
+    /// Preferences: show pages with `look` and save it. Every page picture names its look in its revision, so the
+    /// pages on screen are drawn again, the old pictures staying until the new ones arrive.
     pub(crate) fn set_screen_look(&mut self, look: Look) {
         if look == self.crisp.look() {
             return;
         }
         let display = &mut self.crisp;
         (display.level, display.stripes, display.edges, display.snap, display.bold) = (look.crisp, look.stripes, look.edges, look.snap, look.bold);
-        self.save_look();
-    }
-
-    /// Preferences: show pages with `level` and save it. Every page picture names its strength in its revision, so the
-    /// pages on screen are drawn again, the old pictures staying until the new ones arrive.
-    pub(crate) fn set_crisp_display(&mut self, level: Crisp) {
-        if level == self.crisp.level {
-            return;
-        }
-        self.crisp.level = level;
         self.save_look();
     }
 

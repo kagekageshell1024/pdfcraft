@@ -122,7 +122,7 @@ fn snapshots_are_the_same_at_every_strength() {
     let area = [0.0, 0.0, 300.0, 400.0];
     let (w, h, plain) = app.render_area(&ctx, 0, 0, area).expect("renders");
     for level in ON {
-        app.set_crisp_display(level);
+        app.set_screen_look(Look { crisp: level, ..Look::PLAIN });
         let (_, _, again) = app.render_area(&ctx, 0, 0, area).expect("renders");
         assert!(again.to_vec() == plain.to_vec(), "{level:?} changed the snapshot");
     }
