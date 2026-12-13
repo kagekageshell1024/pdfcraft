@@ -121,13 +121,19 @@ fn snapping_draws_a_hairline_as_one_solid_row() {
     assert!(b * 20 > a * 19 && a * 20 > b * 19, "{a} {b}");
 }
 
-/// Text drawn as short strokes, as drawings often draw it, is left as it is: snapped, a small letter fills in. The
+/// Text drawn as short strokes, as drawings often draw it, moves onto the pixels a stroke at a time as a whole: its
+/// strokes come out crisper (fewer partly covered pixels) without the letter filling in (about the same ink). The
 /// long line beside it still snaps.
 #[test]
-fn letters_drawn_as_lines_are_not_snapped() {
+fn letters_drawn_as_lines_move_onto_the_pixels_whole() {
     // An "E" 3 points (6 pixels) tall, its strokes off the pixel grid.
     let letter = "0 0 0 RG 0.2 w 5.3 10.3 m 5.3 13.3 l 7.3 13.3 l S 5.3 11.8 m 6.8 11.8 l S 5.3 10.3 m 7.3 10.3 l S";
-    assert_eq!(pixels(&render(&page(letter), 0, None)), pixels(&render(&page(letter), SNAP_STROKES_TAG, None)));
+    let (plain, snapped) = (render(&page(letter), 0, None), render(&page(letter), SNAP_STROKES_TAG, None));
+    // The strokes lie a tenth of a pixel off the grid, so even faint greys count.
+    let partly = |p: &RenderedPage| pixels(p).iter().filter(|px| (1..=254).contains(&px[1])).count();
+    assert!(partly(&snapped) < partly(&plain), "{} against {}", partly(&snapped), partly(&plain));
+    let (a, b) = (ink(&plain), ink(&snapped));
+    assert!(b * 10 < a * 11 && a * 10 < b * 11, "about the same ink: {a} {b}");
     let with_line = page(&format!("{letter} 0 w 0 30.3 m 40 30.3 l S"));
     assert_ne!(pixels(&render(&with_line, 0, None)), pixels(&render(&with_line, SNAP_STROKES_TAG, None)), "the long line snaps");
 }

@@ -9,15 +9,16 @@
 //! - Thin strokes that run across or down the screen are snapped to whole screen pixels (the idea of the PDF's
 //!   automatic stroke adjustment, ISO 32000-2 §10.7.5): their width rounded to whole pixels, their position to
 //!   pixel centres (odd widths) or pixel edges (even widths), so a hairline is one solid pixel rather than two grey
-//!   ones. Slanted and curved parts keep their shape. Only a stroke with a straight part at least
-//!   [`SNAP_FROM`] screen pixels long is touched: drawings often draw their text as short strokes, and snapped,
-//!   their letters fill in.
+//!   ones. Slanted and curved parts keep their shape. The ends of straight parts at least [`SNAP_FROM`] screen
+//!   pixels long snap one by one. A stroke with none along an axis moves along it as a whole instead, by as much as
+//!   its longest straight part along it needs: drawings often draw their text as short strokes, and snapped one by
+//!   one, their letters fill in.
 //! - Small outline glyphs are drawn a little bolder, by stroking their outline after filling it.
 //! - Outline glyphs are fitted to the screen's pixels (`hint`).
 
 use std::cell::Cell;
 
-use kurbo::{Affine, BezPath, PathEl, Point};
+use kurbo::{Affine, BezPath, PathEl, Point, Vec2};
 
 /// What a screen render tunes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -98,10 +99,11 @@ fn upright_scale(screen: Affine) -> Option<f64> {
     (aligned && even && across.is_finite() && across > 0.0).then_some(across)
 }
 
-/// While tuning with snapping on: `path` (stroked `line_width` user units wide through `transform`) with the ends of
-/// its straight parts that run across or down the screen moved onto the screen's pixel grid, and the line width
-/// that is a whole number of screen pixels; `None` to stroke it as it is, as one with no such part at least
-/// [`SNAP_FROM`] screen pixels long is.
+/// While tuning with snapping on: `path` (stroked `line_width` user units wide through `transform`) moved onto the
+/// screen's pixel grid, and the line width that is a whole number of screen pixels; `None` to stroke it as it is, as
+/// one with no straight part across or down the screen is. Along each axis, the ends of the straight parts at least
+/// [`SNAP_FROM`] screen pixels long snap one by one; with none, the whole path moves by as much as its longest
+/// straight part along that axis needs.
 pub(crate) fn snapped_stroke(path: &BezPath, transform: Affine, line_width: f32) -> Option<(BezPath, f32)> {
     let tuning = current().filter(|t| t.snap_strokes)?;
     let screen = to_screen(transform, tuning.grid);
@@ -114,15 +116,24 @@ pub(crate) fn snapped_stroke(path: &BezPath, transform: Affine, line_width: f32)
     let back = screen.inverse();
     let elements: Vec<PathEl> = path.elements().to_vec();
     let ends: Vec<Option<Point>> = elements.iter().map(|el| el.end_point().map(|p| screen * p)).collect();
-    let (across, down) = snap_marks(&elements, &ends);
-    if !across.iter().chain(&down).any(|marked| *marked) {
+    let parts = straight_parts(&elements, &ends);
+    let (across, down) = snap_marks(&parts, elements.len());
+    let snap = |v: f64| if pixels % 2.0 == 1.0 { v.floor() + 0.5 } else { v.round() };
+    // Along an axis with no long part, the path moves as a whole, by where its longest straight part along that axis
+    // snaps to: its shape is kept, so short strokes (letters drawn as lines, ticks, small symbols) land on the pixels
+    // without their strokes running into one another.
+    let (snap_y, snap_x) = (across.contains(&true), down.contains(&true));
+    let dy = if snap_y { None } else { longest(&parts, true).map(|y| snap(y) - y) };
+    let dx = if snap_x { None } else { longest(&parts, false).map(|x| snap(x) - x) };
+    if !snap_y && !snap_x && dx.is_none() && dy.is_none() {
         return None;
     }
-    let snap = |v: f64| if pixels % 2.0 == 1.0 { v.floor() + 0.5 } else { v.round() };
+    let shift = Vec2::new(dx.unwrap_or(0.0), dy.unwrap_or(0.0));
+    let shifted = |p: Point| back * (screen * p + shift);
     let mut out = BezPath::new();
     for (i, el) in elements.iter().enumerate() {
         let moved = |p: Point| {
-            let mut s = screen * p;
+            let mut s = screen * p + shift;
             if across.get(i).copied().unwrap_or(false) {
                 s.y = snap(s.y);
             }
@@ -134,46 +145,38 @@ pub(crate) fn snapped_stroke(path: &BezPath, transform: Affine, line_width: f32)
         out.push(match *el {
             PathEl::MoveTo(p) => PathEl::MoveTo(moved(p)),
             PathEl::LineTo(p) => PathEl::LineTo(moved(p)),
-            PathEl::QuadTo(c, p) => PathEl::QuadTo(c, moved(p)),
-            PathEl::CurveTo(c1, c2, p) => PathEl::CurveTo(c1, c2, moved(p)),
+            PathEl::QuadTo(c, p) => PathEl::QuadTo(shifted(c), moved(p)),
+            PathEl::CurveTo(c1, c2, p) => PathEl::CurveTo(shifted(c1), shifted(c2), moved(p)),
             PathEl::ClosePath => PathEl::ClosePath,
         });
     }
     Some((out, (pixels / scale) as f32))
 }
 
-/// Which elements' end points sit on a straight part at least [`SNAP_FROM`] long running across the screen (their y
-/// snaps) and which on one running down it (their x snaps); `ends` are the end points on the screen. A closing part
-/// joins a subpath's last point to its start.
-fn snap_marks(elements: &[PathEl], ends: &[Option<Point>]) -> (Vec<bool>, Vec<bool>) {
-    const LEVEL: f64 = 1e-3;
-    let mut across = vec![false; elements.len()];
-    let mut down = vec![false; elements.len()];
-    let mut mark = |from: usize, to: usize, a: Point, b: Point| {
-        for (marks, delta, length) in [(&mut across, (b.y - a.y).abs(), (b.x - a.x).abs()), (&mut down, (b.x - a.x).abs(), (b.y - a.y).abs())] {
-            if delta <= LEVEL && length >= SNAP_FROM {
-                for i in [from, to] {
-                    if let Some(m) = marks.get_mut(i) {
-                        *m = true;
-                    }
-                }
-            }
-        }
-    };
+/// How far a part may lean, in screen pixels, and still run straight across or down the screen.
+const LEVEL: f64 = 1e-3;
+
+/// A straight part of a path: the elements at its two ends, and those ends on the screen.
+type Part = (usize, usize, Point, Point);
+
+/// The straight parts of a path whose elements are `elements` and whose end points on the screen are `ends`. A
+/// closing part joins a subpath's last point to its start.
+fn straight_parts(elements: &[PathEl], ends: &[Option<Point>]) -> Vec<Part> {
+    let mut parts = Vec::new();
     let (mut start, mut last) = (None::<usize>, None::<usize>);
     for (i, el) in elements.iter().enumerate() {
         match el {
             PathEl::MoveTo(_) => start = Some(i),
             PathEl::LineTo(_) => {
                 if let (Some(prev), Some(Some(a)), Some(Some(b))) = (last, last.and_then(|p| ends.get(p)), ends.get(i)) {
-                    mark(prev, i, *a, *b);
+                    parts.push((prev, i, *a, *b));
                 }
             }
             PathEl::ClosePath => {
                 if let (Some(s), Some(prev)) = (start, last)
                     && let (Some(Some(a)), Some(Some(b))) = (ends.get(prev), ends.get(s))
                 {
-                    mark(prev, s, *a, *b);
+                    parts.push((prev, s, *a, *b));
                 }
             }
             PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
@@ -184,7 +187,40 @@ fn snap_marks(elements: &[PathEl], ends: &[Option<Point>]) -> (Vec<bool>, Vec<bo
             last = start;
         }
     }
+    parts
+}
+
+/// Which of `count` elements' end points sit on one of `parts` at least [`SNAP_FROM`] long running across the screen
+/// (their y snaps) and which on one running down it (their x snaps).
+fn snap_marks(parts: &[Part], count: usize) -> (Vec<bool>, Vec<bool>) {
+    let mut across = vec![false; count];
+    let mut down = vec![false; count];
+    for &(from, to, a, b) in parts {
+        for (marks, delta, length) in [(&mut across, (b.y - a.y).abs(), (b.x - a.x).abs()), (&mut down, (b.x - a.x).abs(), (b.y - a.y).abs())] {
+            if delta <= LEVEL && length >= SNAP_FROM {
+                for i in [from, to] {
+                    if let Some(m) = marks.get_mut(i) {
+                        *m = true;
+                    }
+                }
+            }
+        }
+    }
     (across, down)
+}
+
+/// Where the longest of `parts` running across the screen lies down it (`across`), or where the longest running down
+/// it lies across it; `None` when none runs that way.
+fn longest(parts: &[Part], across: bool) -> Option<f64> {
+    parts
+        .iter()
+        .filter_map(|&(_, _, a, b)| {
+            let (delta, length, at) =
+                if across { ((b.y - a.y).abs(), (b.x - a.x).abs(), (a.y + b.y) / 2.0) } else { ((b.x - a.x).abs(), (b.y - a.y).abs(), (a.x + b.x) / 2.0) };
+            (delta <= LEVEL && length > LEVEL).then_some((length, at))
+        })
+        .max_by(|p, q| p.0.total_cmp(&q.0))
+        .map(|(_, at)| at)
 }
 
 /// While tuning with bold text: the user width to stroke an outline glyph's `outline` with, drawn through
@@ -234,13 +270,25 @@ mod tests {
         assert!(with_screen_tuning(Some(tuning), || snapped_stroke(&slanted, Affine::IDENTITY, 0.5)).is_none());
     }
 
-    /// A letter drawn as lines keeps its strokes where they are: snapped, short strokes fill a small letter in.
+    /// A letter drawn as lines moves onto the pixels as a whole: every point by the same step, so its strokes keep
+    /// their places to one another (snapped one by one, short strokes fill a small letter in).
     #[test]
-    fn short_strokes_are_stroked_as_they_are() {
+    fn short_strokes_move_as_a_whole() {
         let tuning = ScreenTuning { snap_strokes: true, ..ScreenTuning::default() };
         let mut letter = line((1.3, 1.3), (1.3, 7.3));
         letter.line_to((4.3, 7.3));
-        assert!(with_screen_tuning(Some(tuning), || snapped_stroke(&letter, Affine::IDENTITY, 0.3)).is_none());
+        letter.curve_to((5.0, 6.0), (5.0, 4.0), (4.3, 3.2));
+        let (moved, _) = with_screen_tuning(Some(tuning), || snapped_stroke(&letter, Affine::IDENTITY, 0.3)).expect("moved");
+        let points = |p: &BezPath| -> Vec<Point> {
+            p.elements().iter().flat_map(|el| match *el {
+                PathEl::MoveTo(a) | PathEl::LineTo(a) => vec![a],
+                PathEl::QuadTo(a, b) => vec![a, b],
+                PathEl::CurveTo(a, b, c) => vec![a, b, c],
+                PathEl::ClosePath => vec![],
+            }).collect()
+        };
+        let steps: Vec<_> = points(&letter).iter().zip(points(&moved)).map(|(a, b)| b - *a).collect();
+        assert!(steps.iter().all(|s| (*s - kurbo::Vec2::new(0.2, 0.2)).hypot() < 1e-9), "{steps:?}");
         let long = line((1.3, 1.3), (1.3, 1.3 + SNAP_FROM));
         assert!(with_screen_tuning(Some(tuning), || snapped_stroke(&long, Affine::IDENTITY, 0.3)).is_some(), "a long one snaps");
     }
