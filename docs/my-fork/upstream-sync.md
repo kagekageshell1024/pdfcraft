@@ -49,3 +49,12 @@
 - 「PdfCraftに出力」プリンター（`print-to-pdfcraft.md`）
 - 日本語のヘッダー・フッター・透かし（`crates/edit/src/marks.rs`、`apply.rs`）
 - アプリ名「PdfCraft JA」、exe 名 `pdfcraftJA.exe`（`.github/workflows/my-windows-build.yml`）
+- ArtCraft のロゴ・名前・コミュニティへのリンクを外したこと（改変版では外す決まりです。`docs/brand/LICENSE-brand.txt`）
+  - タイトルバーの Discord ボタン（`crates/ui-egui/src/chrome.rs`）
+  - ヘルプメニューと「バージョン情報」の Discord・PdfCraft の Web ページ・ArtCraft の Web サイトへのリンク
+    （`crates/engine/src/commands.rs` の `help.discord`・`help.app_page`・`help.website`、`crates/engine/src/links.rs` の
+    `LINKS`、`crates/ui-egui/src/menus.rs` の `HELP`、`crates/ui-egui/src/dialogs/about.rs`）
+  - ホーム画面の ArtCraft コミュニティの案内（`crates/ui-egui/src/home.rs` の `community_card`）
+  - CLI の表示（`apps/pdfcraft-cli/src/main.rs`）と MCP の `websiteUrl`（`crates/automation/src/mcp.rs`）
+  - `README.md` は、このフォーク用に書き直したものです。取り込みで衝突したら、このフォークの `README.md` を残してください。
+  - 本家がタイトルバーやメニューに ArtCraft へのリンクやロゴを新しく足していないかも確かめてください。

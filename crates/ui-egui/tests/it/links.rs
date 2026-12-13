@@ -27,6 +27,7 @@ fn home_shows_no_artcraft_community_card() {
     assert!(h.query_by_label("Join the ArtCraft community").is_none());
     assert!(h.query_by_label("Join our Discord").is_none());
     assert!(h.query_by_label("ArtCraft").is_none());
+    assert!(h.query_by_label("Discord").is_none(), "no Discord button in the title bar");
 }
 
 /// Runs frames until the node labelled `label` exists and has stopped moving, then returns it. A table row is named by

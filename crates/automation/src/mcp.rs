@@ -170,10 +170,11 @@ impl<S: Sessions> McpServer<S> {
             "initialize" => {
                 let asked = params.get("protocolVersion").and_then(Value::as_str);
                 let version = asked.filter(|v| PROTOCOL_VERSIONS.contains(v)).unwrap_or(PROTOCOL_VERSIONS[0]);
+                // PdfCraft JA: `websiteUrl` names the source PdfCraft JA is based on, not the ArtCraft site.
                 Ok(json!({
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false }, "resources": { "listChanged": false, "subscribe": false } },
-                    "serverInfo": { "name": "pdfcraft", "title": "PdfCraft", "version": env!("CARGO_PKG_VERSION"), "websiteUrl": pdfcraft_engine::links::APP_PAGE },
+                    "serverInfo": { "name": "pdfcraft", "title": "PdfCraft", "version": env!("CARGO_PKG_VERSION"), "websiteUrl": pdfcraft_engine::links::GITHUB },
                     "instructions": format!(
                         "{INSTRUCTIONS}{}{}",
                         if self.compact { COMPACT_INSTRUCTIONS } else { "" },
