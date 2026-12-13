@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::{BOLD_TEXT_TAG, HINT_TEXT_TAG, LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG, SNAP_STROKES_TAG, TEXT_CONTRAST_SHIFT};
+use super::{BOLD_TEXT_TAG, HINT_TEXT_TAG, LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG, LINE_CONTRAST_SHIFT, SNAP_STROKES_TAG, TEXT_CONTRAST_SHIFT};
 use crate::{PageRenderer, RenderConfig, RenderRequest, RenderedPage, RequestKind, Tile};
 
 /// A 40 × 40 pt page whose content is `content`, with Helvetica as /F1.
@@ -188,10 +188,13 @@ fn hinted_text_fills_whole_pixels() {
 
 /// Darker edges: small text and a thin slanted line cover exactly the pixels they covered before, so nothing grows
 /// and dense letters don't fill in. The text's partly covered pixels come out darker; the line's core comes out
-/// darker and its faint fringe fainter, so its edges look sharper. A filled shape is drawn as before.
+/// darker and its faint fringe fainter, so its edges look sharper. Text contrast leaves a long thin line as it is
+/// (a drawing keeps its thin lines light) but darkens a short stroke the size of a letter drawn as lines; line
+/// contrast darkens the long line. A filled shape is drawn as before.
 #[test]
 fn contrast_darkens_text_and_thin_lines_without_growing_them() {
     let strong = 3 << TEXT_CONTRAST_SHIFT;
+    let strong_lines = 3 << LINE_CONTRAST_SHIFT;
     // How much each pixel is covered, from 0 (paper) to 255 (black).
     let cover = |pdf: &Arc<Vec<u8>>, tag: u64| pixels(&render(pdf, tag, None)).iter().map(|px| 255 - px[1]).collect::<Vec<u8>>();
     let touched = |c: &[u8]| c.iter().map(|v| *v > 0).collect::<Vec<bool>>();
@@ -205,7 +208,12 @@ fn contrast_darkens_text_and_thin_lines_without_growing_them() {
     assert!(total(&dark) > total(&plain) + total(&plain) / 10, "{} against {}", total(&dark), total(&plain));
 
     let line = page("0 0 0 RG 0.3 w 0 0 m 40 13 l S");
-    let (plain, dark) = (cover(&line, 0), cover(&line, strong));
+    assert_eq!(cover(&line, strong), cover(&line, 0), "text contrast leaves a long line as it is");
+    let letter = page("0 0 0 RG 0.3 w 2 2 m 7 6 l S");
+    let (plain, dark) = (cover(&letter, 0), cover(&letter, strong));
+    assert_eq!(touched(&dark), touched(&plain), "the letter-sized stroke covers the same pixels");
+    assert!(plain.iter().zip(&dark).any(|(a, b)| *a >= 80 && b > a), "text contrast darkens a letter-sized stroke");
+    let (plain, dark) = (cover(&line, 0), cover(&line, strong_lines));
     assert_eq!(touched(&dark), touched(&plain), "the line covers the same pixels");
     let pairs = || plain.iter().zip(&dark).map(|(a, b)| (*a, *b));
     assert!(pairs().filter(|(a, _)| *a >= 128).all(|(a, b)| b >= a), "the core is no fainter");
@@ -214,5 +222,5 @@ fn contrast_darkens_text_and_thin_lines_without_growing_them() {
     assert!(pairs().any(|(a, b)| (2..=40).contains(&a) && b < a), "the fringe is fainter");
 
     let fill = page("0 0 0 rg 5.3 5.3 20.4 7.7 re f");
-    assert_eq!(pixels(&render(&fill, 0, None)), pixels(&render(&fill, strong, None)), "fills are drawn as before");
+    assert_eq!(pixels(&render(&fill, 0, None)), pixels(&render(&fill, strong | strong_lines, None)), "fills are drawn as before");
 }

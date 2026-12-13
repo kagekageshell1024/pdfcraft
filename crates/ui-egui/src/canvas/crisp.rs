@@ -140,6 +140,7 @@ impl CrispDisplay {
             bold: self.bold,
             hint: self.hint,
             contrast: self.contrast,
+            lines: self.lines,
         }
     }
 }
@@ -156,8 +157,9 @@ pub(crate) struct CrispDisplay {
     pub bold: bool,
     /// 文字を画素に合わせる; off until the desktop app reads the saved choice, as `level`.
     pub hint: bool,
-    /// 文字と細い線を濃く; off until the desktop app reads the saved choice, as `level`.
+    /// 文字を濃く and 細い線を濃く; off until the desktop app reads the saved choices, as `level`.
     pub contrast: Contrast,
+    pub lines: Contrast,
     /// Where the strength is saved; `None`: not saved (tests, the web).
     settings: Option<PathBuf>,
 }
@@ -172,6 +174,7 @@ impl Default for CrispDisplay {
             bold: false,
             hint: false,
             contrast: Contrast::Off,
+            lines: Contrast::Off,
             settings: None,
         }
     }
@@ -188,6 +191,7 @@ struct Saved {
     bold: bool,
     hint: bool,
     contrast: Contrast,
+    lines: Contrast,
 }
 
 /// A fresh install's choices; also what a file saved before a choice was added gives it.
@@ -202,6 +206,7 @@ impl Default for Saved {
             bold: look.bold,
             hint: look.hint,
             contrast: look.contrast,
+            lines: look.lines,
         }
     }
 }
@@ -240,8 +245,8 @@ impl PdfCraftApp {
     /// The desktop app: show pages with the saved strength (Medium when none is saved) and save changes to it.
     pub fn load_crisp_display(&mut self) {
         let Some(path) = settings_file() else { return };
-        let Saved { level, stripes, edges, snap, bold, hint, contrast } = read_saved(&path);
-        self.crisp = CrispDisplay { level, stripes, edges, snap, bold, hint, contrast, settings: Some(path) };
+        let Saved { level, stripes, edges, snap, bold, hint, contrast, lines } = read_saved(&path);
+        self.crisp = CrispDisplay { level, stripes, edges, snap, bold, hint, contrast, lines, settings: Some(path) };
     }
 
     /// Preferences: show pages with `look` and save it. Every page picture names its look in its revision, so the
@@ -251,8 +256,8 @@ impl PdfCraftApp {
             return;
         }
         let display = &mut self.crisp;
-        (display.level, display.stripes, display.edges, display.snap, display.bold, display.hint, display.contrast) =
-            (look.crisp, look.stripes, look.edges, look.snap, look.bold, look.hint, look.contrast);
+        (display.level, display.stripes, display.edges, display.snap, display.bold, display.hint, display.contrast, display.lines) =
+            (look.crisp, look.stripes, look.edges, look.snap, look.bold, look.hint, look.contrast, look.lines);
         self.save_look();
     }
 
@@ -260,7 +265,16 @@ impl PdfCraftApp {
     fn save_look(&self) {
         let Some(path) = &self.crisp.settings else { return };
         let d = &self.crisp;
-        let look = Saved { level: d.level, stripes: d.stripes, edges: d.edges, snap: d.snap, bold: d.bold, hint: d.hint, contrast: d.contrast };
+        let look = Saved {
+            level: d.level,
+            stripes: d.stripes,
+            edges: d.edges,
+            snap: d.snap,
+            bold: d.bold,
+            hint: d.hint,
+            contrast: d.contrast,
+            lines: d.lines,
+        };
         let saved = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| {
             let json = serde_json::to_vec_pretty(&look).map_err(std::io::Error::other)?;
             fs::write(path, json)

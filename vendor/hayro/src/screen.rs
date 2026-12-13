@@ -17,7 +17,8 @@
 //! - Outline glyphs are fitted to the screen's pixels (`hint`).
 //! - The grey edge pixels of small outline glyphs and of thin strokes are drawn darker (vello_cpu's coverage curve),
 //!   so thin letter strokes and thin lines get a dark core without growing; the faint fringe of a thin stroke is drawn
-//!   fainter still, so its edges look sharper.
+//!   fainter still, so its edges look sharper. Text, and strokes small enough to be letters drawn as lines, follow
+//!   the text contrast; longer lines follow a contrast of their own, so a drawing can keep thin lines light.
 
 use std::cell::Cell;
 
@@ -36,15 +37,18 @@ pub struct ScreenTuning {
     pub text_bold: f64,
     /// Fit outline glyphs to the screen's pixels (`hint`).
     pub hint_text: bool,
-    /// How much darker the edge pixels of small outline glyphs and of thin strokes are drawn: a glyph's pixel covered
-    /// `a` (0 to 1) is painted as covered `a·(1 + k)/(1 + k·a)` ([`contrast_curve`]); a thin stroke's the same above
-    /// [`FRINGE`], fainter below it ([`line_curve`]); 0 draws them as they are.
+    /// How much darker the edge pixels of small outline glyphs are drawn: a pixel covered `a` (0 to 1) is painted as
+    /// covered `a·(1 + k)/(1 + k·a)` ([`contrast_curve`]); thin strokes small enough to be letters ([`letter_like`])
+    /// get half of it through [`line_curve`]; 0 draws them as they are.
     pub text_contrast: f64,
+    /// How much darker the edge pixels of other thin strokes are drawn, through [`line_curve`]: their core darker,
+    /// their faint fringe fainter; 0 draws them as they are.
+    pub line_contrast: f64,
 }
 
 impl Default for ScreenTuning {
     fn default() -> Self {
-        Self { grid: [1.0, 1.0], snap_strokes: false, text_bold: 0.0, hint_text: false, text_contrast: 0.0 }
+        Self { grid: [1.0, 1.0], snap_strokes: false, text_bold: 0.0, hint_text: false, text_contrast: 0.0, line_contrast: 0.0 }
     }
 }
 
@@ -257,16 +261,39 @@ pub(crate) fn glyph_coverage_curve(outline: &BezPath, transform: Affine) -> Opti
     Some(contrast_curve(tuning.text_contrast))
 }
 
-/// While tuning with contrast: the coverage curve to stroke a path `line_width` wide, drawn through `transform`, with:
-/// [`line_curve`], or for a stroke of text (`is_text`) [`contrast_curve`], as glyphs get; `None` for a stroke wider
-/// than [`SNAP_UP_TO`] screen pixels, whose core is solid already.
-pub(crate) fn thin_stroke_curve(transform: Affine, line_width: f32, is_text: bool) -> Option<[u8; 256]> {
-    let tuning = current().filter(|t| t.text_contrast > 0.0 && t.text_contrast.is_finite())?;
-    let width = f64::from(line_width.max(0.0)) * factor(to_screen(transform, tuning.grid));
+/// While tuning with contrast: the coverage curve to stroke `path` `line_width` wide, drawn through `transform`, with:
+/// for a stroke of text (`is_text`) [`contrast_curve`] at the text contrast, as glyphs get; for one small enough to be
+/// letters drawn as lines ([`letter_like`]) [`line_curve`] at half the text contrast; for any other [`line_curve`] at
+/// the line contrast. `None` for a stroke wider than [`SNAP_UP_TO`] screen pixels, whose core is solid already, or
+/// when its contrast is 0.
+pub(crate) fn thin_stroke_curve(path: &BezPath, transform: Affine, line_width: f32, is_text: bool) -> Option<[u8; 256]> {
+    let tuning = current().filter(|t| t.text_contrast > 0.0 || t.line_contrast > 0.0)?;
+    let screen = to_screen(transform, tuning.grid);
+    let width = f64::from(line_width.max(0.0)) * factor(screen);
     if !(width.is_finite() && width <= SNAP_UP_TO) {
         return None;
     }
-    Some(if is_text { contrast_curve(tuning.text_contrast) } else { line_curve(tuning.text_contrast) })
+    let usable = |k: f64| (k > 0.0 && k.is_finite()).then_some(k);
+    if is_text {
+        usable(tuning.text_contrast).map(contrast_curve)
+    } else if letter_like(path, screen) {
+        usable(tuning.text_contrast / 2.0).map(line_curve)
+    } else {
+        usable(tuning.line_contrast).map(line_curve)
+    }
+}
+
+/// Whether `path`, drawn through `screen`, is small enough to be letters drawn as lines or a small symbol: its box is
+/// at most [`BOLD_UP_TO`] screen pixels tall or wide (a line of text is long but low) and none of its straight parts
+/// is longer than that. A long line, even a thin one, is not.
+fn letter_like(path: &BezPath, screen: Affine) -> bool {
+    let bbox = screen.transform_rect_bbox(kurbo::Shape::bounding_box(path));
+    if bbox.width().min(bbox.height()) > BOLD_UP_TO {
+        return false;
+    }
+    let elements: Vec<PathEl> = path.elements().to_vec();
+    let ends: Vec<Option<Point>> = elements.iter().map(|el| el.end_point().map(|p| screen * p)).collect();
+    straight_parts(&elements, &ends).iter().all(|&(_, _, a, b)| (b - a).hypot() <= BOLD_UP_TO)
 }
 
 /// A thin stroke's curve: [`contrast_curve`] over the coverage above [`FRINGE`], so its core comes out darker; below
@@ -310,6 +337,14 @@ mod tests {
         assert_eq!((curve[0], curve[255]), (0, 255));
         assert!(curve[128] > 128 && curve[40] > 40);
         assert!(curve.windows(2).all(|w| w[0] <= w[1]));
+    }
+
+    #[test]
+    fn letters_drawn_as_lines_are_told_from_long_lines() {
+        let letter = line((0.0, 0.0), (0.0, 8.0));
+        assert!(letter_like(&letter, Affine::IDENTITY));
+        assert!(!letter_like(&line((0.0, 0.0), (200.0, 0.0)), Affine::IDENTITY), "a long line");
+        assert!(!letter_like(&letter, Affine::scale(10.0)), "the same stroke drawn large");
     }
 
     #[test]

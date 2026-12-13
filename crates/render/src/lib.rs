@@ -27,7 +27,10 @@ pub use inspect::{
     attachment_data, check_pages, fill_group_text, group_primaries, inspect, link_replies, looks_like_pdf, named_destination, pretty_date,
     thread_tops,
 };
-pub use lcd::{BOLD_TEXT_TAG, HINT_TEXT_TAG, LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG, SNAP_STROKES_TAG, TEXT_CONTRAST_SHIFT, TEXT_CONTRAST_TAG};
+pub use lcd::{
+    BOLD_TEXT_TAG, HINT_TEXT_TAG, LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG, LINE_CONTRAST_SHIFT, LINE_CONTRAST_TAG, SNAP_STROKES_TAG,
+    TEXT_CONTRAST_SHIFT, TEXT_CONTRAST_TAG,
+};
 pub use link_area::{MAX_LINK_QUADS, MAX_URI_BASE_BYTES, link_quads, quad_contains, resolve_uri};
 pub use pixels::Pixels;
 pub use raster::{

@@ -2154,7 +2154,7 @@ impl Renderer {
             self.push_clip_path_inner(clip_path, FillRule::NonZero);
         }
         // PdfCraft JA patch: the edges of thin strokes drawn darker while tuning asks for it (`screen`).
-        let curve = crate::screen::thin_stroke_curve(transform, stroke_props.line_width, is_text);
+        let curve = crate::screen::thin_stroke_curve(path, transform, stroke_props.line_width, is_text);
         vello_cpu::with_coverage_curve(curve, || self.ctx.stroke_path(path));
         if clip_path.is_some() {
             self.ctx.pop_clip_path();
