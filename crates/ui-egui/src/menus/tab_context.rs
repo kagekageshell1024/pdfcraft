@@ -52,11 +52,17 @@ pub(crate) fn open_in_new_window_label() -> &'static str {
 /// its own (Windows, Linux and the BSDs; macOS routes opens to the running app).
 pub(crate) const CAN_OPEN_IN_NEW_WINDOW: bool = cfg!(all(not(target_arch = "wasm32"), not(target_os = "macos")));
 
+/// The arguments that start PdfCraft with `path` in a window of its own. No `--` goes before the path: the launch's
+/// argument reader takes `--` for an option and the path for its value, and the new window opened empty.
+pub fn new_window_args(path: &str) -> [&str; 2] {
+    ["--new-window", path]
+}
+
 /// Start PdfCraft again with `path` in a window of its own.
 #[cfg(not(target_arch = "wasm32"))]
 fn launch_new_window(path: &str) -> std::io::Result<()> {
     let exe = std::env::current_exe()?;
-    std::process::Command::new(exe).arg("--new-window").arg("--").arg(path).spawn().map(drop)
+    std::process::Command::new(exe).args(new_window_args(path)).spawn().map(drop)
 }
 
 #[cfg(target_arch = "wasm32")]

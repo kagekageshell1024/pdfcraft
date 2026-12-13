@@ -134,6 +134,8 @@ use dialogs::word_count_ui;
 pub use home::folders_ui;
 pub use hooks::{HostDirtyFn, HostSaveFn};
 use menus::tab_context;
+/// PdfCraft JA: how "Open in new window" starts PdfCraft, for the launch's own tests.
+pub use menus::tab_context::new_window_args;
 use panels::all_tools_ui;
 use panels::comments_panel;
 use panels::format_text_ui;

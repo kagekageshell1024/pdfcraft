@@ -140,6 +140,19 @@ mod tests {
         Arguments::parse(args.iter().map(|s| s.to_string()))
     }
 
+    /// PdfCraft JA: "Open in new window" starts PdfCraft with its file in a window of its own (with `--` before the
+    /// path, the path was read as an option's value and the window opened empty).
+    #[test]
+    fn a_new_window_launch_opens_its_file() {
+        let path = if cfg!(windows) { r"C:\Drawings\plan.pdf" } else { "/drawings/plan.pdf" };
+        let parsed = Arguments::parse(pdfcraft_ui_egui::new_window_args(path).map(str::to_owned));
+        assert!(parsed.new_window);
+        assert!(!parsed.may_hand_off(), "the window is its own, not the running PdfCraft's");
+        assert_eq!(parsed.files.len(), 1, "{:?} {:?}", parsed.files, parsed.options);
+        assert!(parsed.files[0].ends_with("plan.pdf"));
+        assert!(parsed.options.is_empty());
+    }
+
     #[test]
     fn nightly_delimiter_keeps_launcher_file_names_literal() {
         let parsed = Arguments::parse_for_profile(["--", "--two-paged", "document.pdf"].map(str::to_owned), true);
