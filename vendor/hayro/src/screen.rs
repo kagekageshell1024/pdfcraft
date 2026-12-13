@@ -9,7 +9,9 @@
 //! - Thin strokes that run across or down the screen are snapped to whole screen pixels (the idea of the PDF's
 //!   automatic stroke adjustment, ISO 32000-2 §10.7.5): their width rounded to whole pixels, their position to
 //!   pixel centres (odd widths) or pixel edges (even widths), so a hairline is one solid pixel rather than two grey
-//!   ones. Slanted and curved parts keep their shape.
+//!   ones. Slanted and curved parts keep their shape. Only a stroke with a straight part at least
+//!   [`SNAP_FROM`] screen pixels long is touched: drawings often draw their text as short strokes, and snapped,
+//!   their letters fill in.
 //! - Small outline glyphs are drawn a little bolder, by stroking their outline after filling it.
 
 use std::cell::Cell;
@@ -37,6 +39,8 @@ impl Default for ScreenTuning {
 
 /// Widest stroke snapped, in screen pixels: wider ones gain nothing visible and keep their exact geometry.
 const SNAP_UP_TO: f64 = 3.0;
+/// Shortest straight part snapped, in screen pixels: shorter ones are mostly the strokes of letters drawn as lines.
+const SNAP_FROM: f64 = 8.0;
 /// Tallest glyph made bolder, in screen pixels: larger text is already solid.
 const BOLD_UP_TO: f64 = 24.0;
 
@@ -93,7 +97,8 @@ fn upright_scale(screen: Affine) -> Option<f64> {
 
 /// While tuning with snapping on: `path` (stroked `line_width` user units wide through `transform`) with the ends of
 /// its straight parts that run across or down the screen moved onto the screen's pixel grid, and the line width
-/// that is a whole number of screen pixels; `None` to stroke it as it is.
+/// that is a whole number of screen pixels; `None` to stroke it as it is, as one with no such part at least
+/// [`SNAP_FROM`] screen pixels long is.
 pub(crate) fn snapped_stroke(path: &BezPath, transform: Affine, line_width: f32) -> Option<(BezPath, f32)> {
     let tuning = current().filter(|t| t.snap_strokes)?;
     let screen = to_screen(transform, tuning.grid);
@@ -108,7 +113,7 @@ pub(crate) fn snapped_stroke(path: &BezPath, transform: Affine, line_width: f32)
     let ends: Vec<Option<Point>> = elements.iter().map(|el| el.end_point().map(|p| screen * p)).collect();
     let (across, down) = snap_marks(&elements, &ends);
     if !across.iter().chain(&down).any(|marked| *marked) {
-        return Some((path.clone(), (pixels / scale) as f32));
+        return None;
     }
     let snap = |v: f64| if pixels % 2.0 == 1.0 { v.floor() + 0.5 } else { v.round() };
     let mut out = BezPath::new();
@@ -134,16 +139,16 @@ pub(crate) fn snapped_stroke(path: &BezPath, transform: Affine, line_width: f32)
     Some((out, (pixels / scale) as f32))
 }
 
-/// Which elements' end points sit on a straight part running across the screen (their y snaps) and which on one
-/// running down it (their x snaps); `ends` are the end points on the screen. A closing part joins a subpath's last
-/// point to its start.
+/// Which elements' end points sit on a straight part at least [`SNAP_FROM`] long running across the screen (their y
+/// snaps) and which on one running down it (their x snaps); `ends` are the end points on the screen. A closing part
+/// joins a subpath's last point to its start.
 fn snap_marks(elements: &[PathEl], ends: &[Option<Point>]) -> (Vec<bool>, Vec<bool>) {
     const LEVEL: f64 = 1e-3;
     let mut across = vec![false; elements.len()];
     let mut down = vec![false; elements.len()];
     let mut mark = |from: usize, to: usize, a: Point, b: Point| {
-        for (marks, delta) in [(&mut across, (b.y - a.y).abs()), (&mut down, (b.x - a.x).abs())] {
-            if delta <= LEVEL {
+        for (marks, delta, length) in [(&mut across, (b.y - a.y).abs(), (b.x - a.x).abs()), (&mut down, (b.x - a.x).abs(), (b.y - a.y).abs())] {
+            if delta <= LEVEL && length >= SNAP_FROM {
                 for i in [from, to] {
                     if let Some(m) = marks.get_mut(i) {
                         *m = true;
@@ -220,11 +225,21 @@ mod tests {
     }
 
     #[test]
-    fn a_slanted_line_keeps_its_ends() {
+    fn a_slanted_line_is_stroked_as_it_is() {
         let tuning = ScreenTuning { snap_strokes: true, ..ScreenTuning::default() };
         let slanted = line((0.0, 0.3), (10.0, 5.7));
-        let (path, _) = with_screen_tuning(Some(tuning), || snapped_stroke(&slanted, Affine::IDENTITY, 0.5)).expect("a width");
-        assert_eq!(path, slanted);
+        assert!(with_screen_tuning(Some(tuning), || snapped_stroke(&slanted, Affine::IDENTITY, 0.5)).is_none());
+    }
+
+    /// A letter drawn as lines keeps its strokes where they are: snapped, short strokes fill a small letter in.
+    #[test]
+    fn short_strokes_are_stroked_as_they_are() {
+        let tuning = ScreenTuning { snap_strokes: true, ..ScreenTuning::default() };
+        let mut letter = line((1.3, 1.3), (1.3, 7.3));
+        letter.line_to((4.3, 7.3));
+        assert!(with_screen_tuning(Some(tuning), || snapped_stroke(&letter, Affine::IDENTITY, 0.3)).is_none());
+        let long = line((1.3, 1.3), (1.3, 1.3 + SNAP_FROM));
+        assert!(with_screen_tuning(Some(tuning), || snapped_stroke(&long, Affine::IDENTITY, 0.3)).is_some(), "a long one snaps");
     }
 
     #[test]

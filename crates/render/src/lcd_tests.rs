@@ -115,10 +115,21 @@ fn snapping_draws_a_hairline_as_one_solid_row() {
     assert!(darkest(&snapped) < 16, "on a row: solid");
     let (a, b) = (ink(&plain), ink(&snapped));
     assert!(b * 5 > a * 4 && a * 5 > b * 4, "about the same ink: {a} {b}");
-    // A slanted line keeps its place and its ink: only its width rounds, to the pixel it already is.
+    // A slanted line keeps its place and its ink: it is drawn as it is.
     let slanted = page("0 0 0 RG 0 w 0 0 m 40 13 l S");
     let (a, b) = (ink(&render(&slanted, 0, None)), ink(&render(&slanted, SNAP_STROKES_TAG, None)));
     assert!(b * 20 > a * 19 && a * 20 > b * 19, "{a} {b}");
+}
+
+/// Text drawn as short strokes, as drawings often draw it, is left as it is: snapped, a small letter fills in. The
+/// long line beside it still snaps.
+#[test]
+fn letters_drawn_as_lines_are_not_snapped() {
+    // An "E" 3 points (6 pixels) tall, its strokes off the pixel grid.
+    let letter = "0 0 0 RG 0.2 w 5.3 10.3 m 5.3 13.3 l 7.3 13.3 l S 5.3 11.8 m 6.8 11.8 l S 5.3 10.3 m 7.3 10.3 l S";
+    assert_eq!(pixels(&render(&page(letter), 0, None)), pixels(&render(&page(letter), SNAP_STROKES_TAG, None)));
+    let with_line = page(&format!("{letter} 0 w 0 30.3 m 40 30.3 l S"));
+    assert_ne!(pixels(&render(&with_line, 0, None)), pixels(&render(&with_line, SNAP_STROKES_TAG, None)), "the long line snaps");
 }
 
 /// Small text is drawn with more ink when asked to be bolder; nothing else on the page changes.
