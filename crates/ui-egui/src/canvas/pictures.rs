@@ -244,8 +244,9 @@ impl<'a> DocPages<'a> {
         let region = request.region.map(|r| unturned(r, self.rotation));
         let (pw, ph) = (f64::from(info.width), f64::from(info.height));
         let part = region.map_or((pw, ph), |r| (f64::from(r.width()) * pw, f64::from(r.height()) * ph));
-        // PdfCraft JA: a quarter pixel over the exact side, as the renderer rounds the scaled page down.
-        let side = self.exact_side(page, request, print).map_or(f64::from(request.side), |side| f64::from(side) + 0.25);
+        // PdfCraft JA: the exact side when the page is drawn at its size on screen (the renderer rounds the scaled page
+        // up, past float noise, so the side comes out as asked).
+        let side = self.exact_side(page, request, print).map_or(f64::from(request.side), f64::from);
         let scale = (side / part.0.max(part.1).max(1e-3)) as f32;
         if !scale.is_finite() || scale <= 0.0 {
             return ThumbRender::Later(Box::new(|_| Err(LoadFailure::Unreadable)));
