@@ -40,7 +40,8 @@
 主なもの（`docs/my-fork/` に説明があります）:
 
 - 文字と線をくっきり表示・サブピクセル表示・輪郭を強調・図面向けの表示（`crates/ui-egui/src/canvas/crisp.rs`、`sharper.rs`、
-  `crates/render/src/lcd.rs`）
+  `crates/render/src/lcd.rs`）、画面の画素数ぴったりで描く処理（`crates/ui-egui/src/canvas/pictures.rs` の `on_screen`、
+  `crates/ui-egui/src/canvas.rs` の `DocPages::new(…)…on_screen(…)`）
 - 線種と雲形（`crates/annot/src/line_style.rs`）
 - 「PdfCraftに出力」プリンター（`print-to-pdfcraft.md`）
 - 日本語のヘッダー・フッター・透かし（`crates/edit/src/marks.rs`、`apply.rs`）

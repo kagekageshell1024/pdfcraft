@@ -1,6 +1,8 @@
 //! PdfCraft JA: サブピクセル表示 and 輪郭を強調 (docs/my-fork/sharper-display.md).
 
-use craft::ui::primitives::textures::{ThumbRequest, ThumbSource as _};
+use craft::host::queue::Cancel;
+use craft::pages::ui::PlacedPage;
+use craft::ui::primitives::textures::{LoadedPicture, ThumbRender, ThumbRequest, ThumbSource as _};
 use egui::{Color32, ColorImage};
 use pdfcraft_render::{LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG};
 
@@ -93,4 +95,31 @@ fn the_look_redraws_screen_pictures_but_not_print_previews() {
     assert_eq!(preview(Look::PLAIN), preview(everything));
     assert_ne!(screen(Look::PLAIN), screen(Look { snap: true, ..Look::PLAIN }));
     assert_ne!(screen(Look::PLAIN), screen(Look { bold: true, ..Look::PLAIN }));
+}
+
+/// The page view's picture is drawn exactly as many pixels as the page takes on screen, not at the request's side
+/// rounded up to 16 pixels, which the screen shrinks and blurs; a plain look, and a request for another size, keep
+/// the request's side.
+#[test]
+fn a_screen_picture_is_drawn_at_the_size_the_page_shows() {
+    let mut session = pdfcraft_engine::Session::new();
+    let blank = session.create_blank(200.0, 300.0, 2).expect("blank pages");
+    let id = session.open_new("blank.pdf", blank).expect("a document");
+    // Page 0 shows 203 pixels tall at one pixel a point; the view asks for a side rounded up past it.
+    let scale = 203.0 / 300.0;
+    let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2((200.0 * scale) as f32, 203.0));
+    let placed = [PlacedPage::new(0, rect, scale, (0.0, 203.0))];
+    let request = ThumbRequest::for_cell(203.0, 1.0);
+    assert!(request.side > 203, "the framework rounds the side up");
+    let long_side = |look: Look, page: usize, request: &ThumbRequest| {
+        let pages = DocPages::new(&session, id).look(look).on_screen(&placed, 1.0);
+        let ThumbRender::Later(job) = pages.render(&page, request) else { panic!("a render job") };
+        let Ok(LoadedPicture::Image(image)) = job(&Cancel::new()) else { panic!("a picture") };
+        image.size[0].max(image.size[1])
+    };
+    let look = Look { crisp: Crisp::Medium, ..Look::PLAIN };
+    assert_eq!(long_side(look, 0, &request), 203, "drawn at the size on screen");
+    assert_eq!(long_side(look, 1, &request), 203, "a page drawn ahead of showing, at the placed pages' zoom");
+    assert!(long_side(Look::PLAIN, 0, &request) > 203, "a plain look keeps the framework's size");
+    assert!(long_side(look, 0, &ThumbRequest::for_cell(400.0, 1.0)) > 300, "another size is drawn as asked");
 }

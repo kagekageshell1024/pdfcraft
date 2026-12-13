@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use craft::behavior::kurbo::Size;
-use craft::pages::ui::{PageRevision, PageSource};
+use craft::pages::ui::{PageRevision, PageSource, PlacedPage};
 use craft::ui::primitives::textures::{LoadFailure, LoadedPicture, Revision, ThumbRender, ThumbRequest, ThumbSource};
 use egui::{Color32, ColorImage, Rect};
 use pdfcraft_engine::{DocId, Session};
@@ -137,6 +137,10 @@ pub struct DocPages<'a> {
     reports: Option<RenderReports>,
     /// PdfCraft JA: how the screen pictures look (`crisp`, `sharper`); print previews are always plain.
     look: Look,
+    /// PdfCraft JA: each page's longest side on screen in the last pass, in device pixels, and the device pixels per
+    /// page point of the pages placed (`on_screen`).
+    on_screen: HashMap<usize, f32>,
+    pixels_per_page_point: Option<f64>,
 }
 
 impl<'a> DocPages<'a> {
@@ -153,6 +157,8 @@ impl<'a> DocPages<'a> {
             revisions: None,
             reports: None,
             look: Look::PLAIN,
+            on_screen: HashMap::new(),
+            pixels_per_page_point: None,
         }
     }
 
@@ -161,6 +167,38 @@ impl<'a> DocPages<'a> {
     pub(crate) fn look(mut self, look: Look) -> Self {
         self.look = look;
         self
+    }
+
+    /// PdfCraft JA: draws a page's picture exactly as many pixels as the page takes on screen, `placed` in the last
+    /// pass. The framework asks for the side rounded up to 16 pixels and shrinks the picture onto the screen, which
+    /// blends every edge with its neighbours; drawn at the size it shows, each picture pixel is one screen pixel
+    /// (the page view places its pages on whole pixels), and the stripes and snapped lines land where they were
+    /// drawn for. A page drawn ahead of showing is measured at the placed pages' zoom, so it is not drawn again as it
+    /// scrolls in. Only with a look other than plain, and only for a request of the size the page shows at.
+    #[must_use]
+    pub(crate) fn on_screen(mut self, placed: &[PlacedPage], pixels_per_point: f32) -> Self {
+        let side = |p: &PlacedPage| p.rect.width().max(p.rect.height()) * pixels_per_point;
+        self.on_screen = placed.iter().map(|p| (p.page, side(p))).filter(|(_, side)| side.is_finite() && *side >= 1.0).collect();
+        self.pixels_per_page_point = placed.first().map(|p| p.scale * f64::from(pixels_per_point)).filter(|s| s.is_finite() && *s > 0.0);
+        self
+    }
+
+    /// The side, in device pixels, `page`'s picture at `request` is drawn exactly at (`on_screen`); `None`: drawn at
+    /// the request's side.
+    fn exact_side(&self, page: usize, request: &ThumbRequest, print: Option<bool>) -> Option<u32> {
+        if print.is_some() || request.region.is_some() || self.look == Look::PLAIN {
+            return None;
+        }
+        let pixels = match self.on_screen.get(&page) {
+            Some(pixels) => *pixels,
+            None => {
+                let info = self.info.and_then(|i| i.pages.get(page))?;
+                (f64::from(info.width.max(info.height)) * self.pixels_per_page_point?) as f32
+            }
+        };
+        let ppp = request.pixels_per_point;
+        let shown = ppp > 0.0 && ThumbRequest::for_cell(pixels / ppp, ppp).side == request.side;
+        shown.then(|| pixels.round().max(1.0) as u32)
     }
 
     /// The look a picture gets: plain for a print preview, which must match the printout.
@@ -192,7 +230,8 @@ impl<'a> DocPages<'a> {
     fn revision_of(&self, page: usize, request: &ThumbRequest, print: Option<bool>) -> Revision {
         let generation = self.revisions.map_or((self.generation, 0), |r| r.of(page));
         let region = request.region.map(|r| [r.min.x.to_bits(), r.min.y.to_bits(), r.max.x.to_bits(), r.max.y.to_bits()]);
-        Revision::of(&(self.id, generation, request.side, region, self.rotation, print, self.look_for(print)))
+        let exact = self.exact_side(page, request, print);
+        Revision::of(&(self.id, generation, request.side, region, self.rotation, print, self.look_for(print), exact))
     }
 
     /// The job making `page` at `request`; `print` is `Some(grayscale)` for a print preview.
@@ -205,7 +244,9 @@ impl<'a> DocPages<'a> {
         let region = request.region.map(|r| unturned(r, self.rotation));
         let (pw, ph) = (f64::from(info.width), f64::from(info.height));
         let part = region.map_or((pw, ph), |r| (f64::from(r.width()) * pw, f64::from(r.height()) * ph));
-        let scale = (f64::from(request.side) / part.0.max(part.1).max(1e-3)) as f32;
+        // PdfCraft JA: a quarter pixel over the exact side, as the renderer rounds the scaled page down.
+        let side = self.exact_side(page, request, print).map_or(f64::from(request.side), |side| f64::from(side) + 0.25);
+        let scale = (side / part.0.max(part.1).max(1e-3)) as f32;
         if !scale.is_finite() || scale <= 0.0 {
             return ThumbRender::Later(Box::new(|_| Err(LoadFailure::Unreadable)));
         }
