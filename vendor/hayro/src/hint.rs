@@ -4,13 +4,17 @@
 //! of a TrueType or OpenType font is drawn from its font's outline hinted at the size it shows on screen, with light
 //! hinting: the heights in it (its horizontal stems, baseline, x-height and cap height) land on whole pixels, while
 //! its widths and the spacing between glyphs stay as they are. Its baseline moves to the nearest whole pixel, at most
-//! half a pixel. With none asked for, nothing here changes a pixel, so print, export and every other render draw as
-//! before.
+//! half a pixel. Asked to fit both ways ([`ScreenTuning::hint_both_axes`](crate::ScreenTuning::hint_both_axes)), it
+//! is hinted fully instead (the hinting meant for black-and-white pixels): the strokes down a letter land on whole
+//! pixels too, so a small letter's strokes come out one solid pixel wide, and the glyph's start moves to the nearest
+//! whole pixel both ways; the spacing between glyphs stays as it is. With none asked for, nothing here changes a
+//! pixel, so print, export and every other render draw as before.
 //!
 //! Drawn as before: Type 1 and bare CFF fonts (they have no font tables to hint with), Type 3 glyphs, fonts whose
 //! glyphs are built by their own instructions (some CJK fonts, which hayro already hints), text slanted or turned
 //! other than by quarter turns, sizes outside [`HINT_FROM`]..=[`HINT_UP_TO`] pixels, and glyphs whose outline the
-//! reader changed from the font's own (a substitute font stretched to the PDF's widths, a simulated bold).
+//! reader changed from the font's own (a substitute font stretched to the PDF's widths, a simulated bold). Text
+//! stretched wider or narrower than its height is fitted by its heights only, even when both ways are asked for.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -41,6 +45,10 @@ const KEEP_SIZES: usize = 256;
 const SAME_OUTLINE: f64 = 2.0;
 /// How far, in pixels, hinting may move a glyph's box; further is taken for a fault in the font's instructions.
 const MOVES_UP_TO: f64 = 2.5;
+/// Marks a size step hinted both ways, so the two hintings of one size are kept apart (a step is below 2^13).
+const BOTH_AXES: u32 = 1 << 20;
+/// How far apart, as a share, a glyph's width and height on screen may be and still be hinted both ways.
+const SQUARE: f64 = 0.01;
 
 /// What is kept of a font.
 #[derive(Default)]
@@ -73,25 +81,33 @@ pub(crate) fn hinted_glyph(glyph: &OutlineGlyph, outline: &BezPath, transform: A
     let [a, b, c, d, _, _] = screen.as_coeffs();
     let tolerance = 1e-4 * a.hypot(b).max(c.hypot(d));
     // The font's heights run down the screen (upright text) or across it (text turned a quarter round).
-    let (height, upright) = if b.abs() <= tolerance && c.abs() <= tolerance {
-        (d.abs(), true)
+    let (height, width, upright) = if b.abs() <= tolerance && c.abs() <= tolerance {
+        (d.abs(), a.abs(), true)
     } else if a.abs() <= tolerance && d.abs() <= tolerance {
-        (c.abs(), false)
+        (c.abs(), b.abs(), false)
     } else {
         return None;
     };
+    // Hinting both ways puts the font's pixels on the screen's only where they are as wide as they are tall.
+    let both = tuning.hint_both_axes && (width - height).abs() <= SQUARE * height;
     let pixels = height * UNITS;
     if !(pixels.is_finite() && (HINT_FROM..=HINT_UP_TO).contains(&pixels)) {
         return None;
     }
     let step = (pixels * STEPS).round();
     let ppem = step / STEPS;
-    let key = (glyph.identifier().cache_key(), step as u32);
+    let key = (glyph.identifier().cache_key(), step as u32 | if both { BOTH_AXES } else { 0 });
     let path = HINTED.with(|h| h.borrow_mut().glyph(key, glyph, outline, ppem))?;
-    // The hinted outline is in pixels: scaled back to font units it is drawn where the glyph was, its baseline on a
-    // whole screen pixel, so the heights hinting put on whole pixels land on the screen's.
+    // The hinted outline is in pixels: scaled back to font units it is drawn where the glyph was, its baseline (and,
+    // hinted both ways, its start) on a whole screen pixel, so what hinting put on whole pixels lands on the screen's.
     let [a, b, c, d, e, f] = (screen * Affine::scale(UNITS / ppem)).as_coeffs();
-    let (e, f) = if upright { (e, f.round()) } else { (e.round(), f) };
+    let (e, f) = if both {
+        (e.round(), f.round())
+    } else if upright {
+        (e, f.round())
+    } else {
+        (e.round(), f)
+    };
     Some((path, Affine::scale_non_uniform(tuning.grid[0], tuning.grid[1]) * Affine::new([a, b, c, d, e, f])))
 }
 
@@ -108,7 +124,8 @@ impl Hinted {
         path
     }
 
-    /// `glyph` hinted at `ppem` pixels to the em (size step `step`), in pixels; `None` when it can't be.
+    /// `glyph` hinted at `ppem` pixels to the em (size step `step`, marked [`BOTH_AXES`] to hint it both ways), in
+    /// pixels; `None` when it can't be.
     fn hint(&mut self, glyph: &OutlineGlyph, outline: &BezPath, step: u32, ppem: f64) -> Option<BezPath> {
         let data = glyph.font_data()?;
         let font = FontRef::from_index(data.data.as_ref().as_ref(), data.index).ok()?;
@@ -133,7 +150,11 @@ impl Hinted {
                 } else {
                     Engine::Auto(Some(face.styles.get_or_insert_with(|| GlyphStyles::new(&outlines)).clone()))
                 };
-                let target = Target::Smooth { mode: SmoothMode::Light, symmetric_rendering: true, preserve_linear_metrics: true };
+                let target = if step & BOTH_AXES != 0 {
+                    Target::Mono
+                } else {
+                    Target::Smooth { mode: SmoothMode::Light, symmetric_rendering: true, preserve_linear_metrics: true }
+                };
                 slot.insert(HintingInstance::new(&outlines, Size::new(ppem as f32), LocationRef::default(), HintingOptions { engine, target }).ok())
             }
         };

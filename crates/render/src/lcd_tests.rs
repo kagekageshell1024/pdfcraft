@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use super::{BOLD_TEXT_TAG, HINT_TEXT_TAG, LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG, LINE_CONTRAST_SHIFT, SNAP_STROKES_TAG, TEXT_CONTRAST_SHIFT};
+use super::{
+    BOLD_TEXT_TAG, HINT_BOTH_AXES_TAG, HINT_TEXT_TAG, LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG, LINE_CONTRAST_SHIFT, SNAP_STROKES_TAG,
+    TEXT_CONTRAST_SHIFT,
+};
 use crate::{PageRenderer, RenderConfig, RenderRequest, RenderedPage, RequestKind, Tile};
 
 /// A 40 × 40 pt page whose content is `content`, with Helvetica as /F1.
@@ -184,6 +187,21 @@ fn hinted_text_fills_whole_pixels() {
     assert_eq!(pixels(&render(&standard, 0, None)), pixels(&render(&standard, HINT_TEXT_TAG, None)), "Helvetica is not hinted");
     let lines = page(UPRIGHT);
     assert_eq!(pixels(&render(&lines, 0, None)), pixels(&render(&lines, HINT_TEXT_TAG, None)), "lines are not text");
+}
+
+/// Fitted both ways, the strokes down the letters fill whole pixel columns too, so even fewer pixels are partly
+/// covered than fitted by heights only; upright and turned a quarter round alike. Asked for without fitting, it
+/// changes nothing.
+#[test]
+fn text_hinted_both_ways_fills_whole_pixels_across_too() {
+    let both = HINT_TEXT_TAG | HINT_BOTH_AXES_TAG;
+    for text in ["BT /F1 7 Tf 2.37 20.37 Td (HHHH) Tj ET", "BT /F1 7 Tf 0 1 -1 0 20.37 2.37 Tm (HHHH) Tj ET"] {
+        let pdf = page_with_inter(text);
+        let (heights, fitted) = (render(&pdf, HINT_TEXT_TAG, None), render(&pdf, both, None));
+        assert!(ink(&fitted) > 0, "the text is drawn: {text}");
+        assert!(greys(&fitted) < greys(&heights), "{text}: {} against {}", greys(&fitted), greys(&heights));
+        assert_eq!(pixels(&render(&pdf, HINT_BOTH_AXES_TAG, None)), pixels(&render(&pdf, 0, None)), "{text}: not without fitting");
+    }
 }
 
 /// Darker edges: small text and a thin slanted line cover exactly the pixels they covered before, so nothing grows

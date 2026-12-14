@@ -37,6 +37,8 @@ pub struct ScreenTuning {
     pub text_bold: f64,
     /// Fit outline glyphs to the screen's pixels (`hint`).
     pub hint_text: bool,
+    /// With `hint_text`: fit their widths too, so the strokes down a letter land on whole pixels as well (`hint`).
+    pub hint_both_axes: bool,
     /// How much darker the edge pixels of small outline glyphs are drawn: a pixel covered `a` (0 to 1) is painted as
     /// covered `a·(1 + k)/(1 + k·a)` ([`contrast_curve`]); thin strokes small enough to be letters ([`letter_like`])
     /// get half of it through [`line_curve`]; 0 draws them as they are.
@@ -48,7 +50,15 @@ pub struct ScreenTuning {
 
 impl Default for ScreenTuning {
     fn default() -> Self {
-        Self { grid: [1.0, 1.0], snap_strokes: false, text_bold: 0.0, hint_text: false, text_contrast: 0.0, line_contrast: 0.0 }
+        Self {
+            grid: [1.0, 1.0],
+            snap_strokes: false,
+            text_bold: 0.0,
+            hint_text: false,
+            hint_both_axes: false,
+            text_contrast: 0.0,
+            line_contrast: 0.0,
+        }
     }
 }
 

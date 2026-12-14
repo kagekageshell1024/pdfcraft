@@ -29,6 +29,9 @@ pub const SNAP_STROKES_TAG: u64 = 1 << 53;
 pub const BOLD_TEXT_TAG: u64 = 1 << 52;
 /// The tag bit asking for outline glyphs to be fitted to the screen's pixels (hayro's `hint` patch).
 pub const HINT_TEXT_TAG: u64 = 1 << 51;
+/// With [`HINT_TEXT_TAG`]: the tag bit asking for glyphs to be fitted both ways, their widths as well as their
+/// heights, so the strokes down small letters come out one solid pixel wide (hayro's `hint` patch).
+pub const HINT_BOTH_AXES_TAG: u64 = 1 << 46;
 /// Two tag bits asking for the edges of small outline glyphs to be drawn darker: 0 not at all, then light, medium
 /// and strong ([`TEXT_CONTRAST_SHIFT`] gives their place).
 pub const TEXT_CONTRAST_TAG: u64 = 0b11 << TEXT_CONTRAST_SHIFT;
@@ -77,6 +80,7 @@ pub(crate) fn tuning(tag: u64, lcd: Option<Lcd>) -> Option<hayro::ScreenTuning> 
     let snap_strokes = tag & SNAP_STROKES_TAG != 0;
     let bold = tag & BOLD_TEXT_TAG != 0;
     let hint_text = tag & HINT_TEXT_TAG != 0;
+    let hint_both_axes = hint_text && tag & HINT_BOTH_AXES_TAG != 0;
     let contrast = ((tag >> TEXT_CONTRAST_SHIFT) & 0b11) as usize;
     let lines = ((tag >> LINE_CONTRAST_SHIFT) & 0b11) as usize;
     if lcd.is_none() && !snap_strokes && !bold && !hint_text && contrast == 0 && lines == 0 {
@@ -87,7 +91,15 @@ pub(crate) fn tuning(tag: u64, lcd: Option<Lcd>) -> Option<hayro::ScreenTuning> 
     if let Some(lcd) = lcd {
         grid[lcd.axis()] = TIMES as f64;
     }
-    Some(hayro::ScreenTuning { grid, snap_strokes, text_bold: if bold { BOLD_PIXELS } else { 0.0 }, hint_text, text_contrast, line_contrast })
+    Some(hayro::ScreenTuning {
+        grid,
+        snap_strokes,
+        text_bold: if bold { BOLD_PIXELS } else { 0.0 },
+        hint_text,
+        hint_both_axes,
+        text_contrast,
+        line_contrast,
+    })
 }
 
 /// `options` drawing three times as finely across `lcd`'s stripes; `options` as they are, with no stripes, when there

@@ -193,6 +193,8 @@ pub(crate) struct Look {
     pub bold: bool,
     /// Text fitted to the screen's pixels (docs/my-fork/drawing-display.md).
     pub hint: bool,
+    /// With `hint`: fitted both ways, the strokes down small letters on whole pixels too.
+    pub hint_both: bool,
     /// The edges of small text, and of letters drawn as lines, drawn darker (docs/my-fork/drawing-display.md).
     pub contrast: Contrast,
     /// The edges of other thin lines drawn darker; off on a fresh install, so a drawing's thin lines stay lighter
@@ -211,6 +213,7 @@ impl Default for Look {
             // Darker edges (`contrast`) keep small text solid without filling in the strokes of dense kanji.
             bold: false,
             hint: true,
+            hint_both: false,
             contrast: Contrast::default(),
             lines: Contrast::Off,
         }
@@ -226,6 +229,7 @@ impl Look {
         snap: false,
         bold: false,
         hint: false,
+        hint_both: false,
         contrast: Contrast::Off,
         lines: Contrast::Off,
     };
@@ -241,6 +245,9 @@ impl Look {
         }
         if self.hint {
             tag |= pdfcraft_render::HINT_TEXT_TAG;
+            if self.hint_both {
+                tag |= pdfcraft_render::HINT_BOTH_AXES_TAG;
+            }
         }
         tag | self.contrast.tag(pdfcraft_render::TEXT_CONTRAST_SHIFT) | self.lines.tag(pdfcraft_render::LINE_CONTRAST_SHIFT)
     }
@@ -252,6 +259,18 @@ impl Look {
     }
 }
 
+/// The choices of 文字を画素に合わせる: their ids and their labels in Japanese and English.
+const HINTS: [(&str, &str, &str); 3] = [("off", "オフ", "Off"), ("heights", "高さだけ", "Heights only"), ("both", "縦横とも", "Both ways")];
+
+/// Which of [`HINTS`] `look` has.
+fn hint_id(look: Look) -> &'static str {
+    match (look.hint, look.hint_both) {
+        (false, _) => "off",
+        (true, false) => "heights",
+        (true, true) => "both",
+    }
+}
+
 /// The Preferences rows for the stripes, the edges, snapping, bold text, fitted text, darker text and darker lines
 /// (Appearance); not shown on the web.
 pub(crate) fn pref_rows(look: Look) -> [RowSpec<'static>; 7] {
@@ -259,6 +278,7 @@ pub(crate) fn pref_rows(look: Look) -> [RowSpec<'static>; 7] {
     let edges: Vec<Entry<&'static str>> = Edges::ALL.into_iter().map(|e| Entry::new(e.id(), e.label().to_string())).collect();
     let contrast: Vec<Entry<&'static str>> = Contrast::ALL.into_iter().map(|c| Entry::new(c.id(), c.label().to_string())).collect();
     let lines: Vec<Entry<&'static str>> = Contrast::ALL.into_iter().map(|c| Entry::new(c.id(), c.label().to_string())).collect();
+    let fits: Vec<Entry<&'static str>> = HINTS.into_iter().map(|(id, ja, en)| Entry::new(id, text(ja, en).to_string())).collect();
     [
         RowSpec::new(STRIPES_ROW, text("サブピクセル表示（液晶向け）", "Subpixel display (LCD)"), RowKind::choice(look.stripes.id(), stripes))
             .help(text(
@@ -284,10 +304,10 @@ pub(crate) fn pref_rows(look: Look) -> [RowSpec<'static>; 7] {
                 "Thickens the outline of small text slightly so it looks less faint. Large text doesn't change.",
             ))
             .visible(cfg!(not(target_arch = "wasm32"))),
-        RowSpec::new(HINT_ROW, text("文字を画素に合わせる（ヒンティング）", "Fit text to pixels (hinting)"), RowKind::Bool(look.hint))
+        RowSpec::new(HINT_ROW, text("文字を画素に合わせる（ヒンティング）", "Fit text to pixels (hinting)"), RowKind::choice(hint_id(look), fits))
             .help(text(
-                "文字の横線や上下の端を画素の位置に合わせて、にじみの少ない文字で表示します。文字の幅や並びは変わりません。PDFに埋め込まれた TrueType・OpenType の文字だけが対象です。",
-                "Places the horizontal strokes and the top and bottom of letters on whole pixels, so text looks less blurred. Letter widths and spacing don't change. Applies to TrueType and OpenType text.",
+                "「高さだけ」は、文字の横線や上下の端を画素の位置に合わせます。字の形はほとんど変わりません。「縦横とも」は、縦の線も画素に合わせるので、小さい字の線が1画素の黒にまとまり、細くくっきり見えます。字の形は少し変わります。どちらも字の並びは変わりません。PDFに埋め込まれた TrueType・OpenType の文字だけが対象です。",
+                "Heights only places the horizontal strokes and the top and bottom of letters on whole pixels; letter shapes barely change. Both ways also places the vertical strokes on pixels, so small letters come out thin and solid, with slightly changed shapes. Spacing doesn't change. Applies to TrueType and OpenType text.",
             ))
             .visible(cfg!(not(target_arch = "wasm32"))),
         RowSpec::new(CONTRAST_ROW, text("文字を濃く（コントラスト）", "Darker text (contrast)"), RowKind::choice(look.contrast.id(), contrast))
@@ -308,6 +328,12 @@ pub(crate) fn pref_rows(look: Look) -> [RowSpec<'static>; 7] {
 /// Applies choice `id` made on row `key` (one of this module's rows) to `look`.
 pub(crate) fn choose(look: &mut Look, key: &str, id: &str) {
     match key {
+        HINT_ROW => match id {
+            "off" => (look.hint, look.hint_both) = (false, false),
+            "heights" => (look.hint, look.hint_both) = (true, false),
+            "both" => (look.hint, look.hint_both) = (true, true),
+            _ => {}
+        },
         STRIPES_ROW => look.stripes = Stripes::ALL.into_iter().find(|s| s.id() == id).unwrap_or(look.stripes),
         EDGES_ROW => look.edges = Edges::ALL.into_iter().find(|e| e.id() == id).unwrap_or(look.edges),
         CONTRAST_ROW => look.contrast = Contrast::ALL.into_iter().find(|c| c.id() == id).unwrap_or(look.contrast),

@@ -689,20 +689,19 @@ impl PreferencesModel for Prefs<'_> {
                     d.crisp.crisp = level;
                 }
             }
-            // PdfCraft JA: 文字を濃く and 細い線を濃く are choice rows of the same module.
+            // PdfCraft JA: 文字を画素に合わせる, 文字を濃く and 細い線を濃く are choice rows of the same module.
             (
                 crate::canvas::sharper::STRIPES_ROW
                 | crate::canvas::sharper::EDGES_ROW
                 | crate::canvas::sharper::CONTRAST_ROW
-                | crate::canvas::sharper::LINE_CONTRAST_ROW,
+                | crate::canvas::sharper::LINE_CONTRAST_ROW
+                | crate::canvas::sharper::HINT_ROW,
                 PrefValue::Choice(id),
             ) => {
                 crate::canvas::sharper::choose(&mut d.crisp, key, &id);
             }
             (crate::canvas::sharper::SNAP_ROW, PrefValue::Bool(v)) => d.crisp.snap = v,
             (crate::canvas::sharper::BOLD_ROW, PrefValue::Bool(v)) => d.crisp.bold = v,
-            // PdfCraft JA: 文字を画素に合わせる.
-            (crate::canvas::sharper::HINT_ROW, PrefValue::Bool(v)) => d.crisp.hint = v,
             ("appearance.edge_shadows", PrefValue::Bool(v)) => d.show_page_edge_shadows = v,
             ("view.form_reminder", PrefValue::Bool(v)) => d.show_form_field_reminder = v,
             ("appearance.highlight_fields", PrefValue::Bool(v)) => d.highlight_fields = v,
