@@ -199,7 +199,16 @@ fn text_hinted_both_ways_fills_whole_pixels_across_too() {
         let pdf = page_with_inter(text);
         let (heights, fitted) = (render(&pdf, HINT_TEXT_TAG, None), render(&pdf, both, None));
         assert!(ink(&fitted) > 0, "the text is drawn: {text}");
-        assert!(greys(&fitted) < greys(&heights), "{text}: {} against {}", greys(&fitted), greys(&heights));
+        let plain = render(&pdf, 0, None);
+        assert!(
+            greys(&fitted) < greys(&heights),
+            "{text}: {} against {} (unfitted {}; same as unfitted: {}, as heights only: {})",
+            greys(&fitted),
+            greys(&heights),
+            greys(&plain),
+            pixels(&fitted) == pixels(&plain),
+            pixels(&fitted) == pixels(&heights),
+        );
         assert_eq!(pixels(&render(&pdf, HINT_BOTH_AXES_TAG, None)), pixels(&render(&pdf, 0, None)), "{text}: not without fitting");
     }
 }
