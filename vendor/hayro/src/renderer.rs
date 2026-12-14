@@ -1038,10 +1038,13 @@ impl Renderer {
         let transformed_width = line_width * min_factor;
 
         // Only enforce line width if not inside of pattern or type 3 glyph.
-        if transformed_width < threshold && !self.inside_pattern && !self.in_type3_glyph {
+        let widened = transformed_width < threshold && !self.inside_pattern && !self.in_type3_glyph;
+        if widened {
             line_width /= transformed_width;
             line_width *= threshold;
         }
+        // PdfCraft JA patch: while tuning for the screen, a stroke so widened has flat ends (`screen`).
+        let cap = crate::screen::widened_cap(path, stroke_props.line_cap, widened && !is_text, line_width);
 
         // PdfCraft patch: a stroke far wider than the canvas looks the same as one a few canvases
         // wide, but its geometry grows with the width: a fuzzed `/LW 9223372036854775807`
@@ -1055,8 +1058,8 @@ impl Renderer {
             width: line_width as f64,
             join: stroke_props.line_join,
             miter_limit: stroke_props.miter_limit as f64,
-            start_cap: stroke_props.line_cap,
-            end_cap: stroke_props.line_cap,
+            start_cap: cap,
+            end_cap: cap,
             // PdfCraft patch: see `usable_dash_pattern`.
             dash_pattern: usable_dash_pattern(path, &stroke_props.dash_array).into(),
             dash_offset: if stroke_props.dash_offset.is_finite() {
@@ -2202,13 +2205,22 @@ impl Renderer {
         match glyph {
             Glyph::Outline(o) => {
                 let base_outline = self.cached_outline(o);
-                // PdfCraft JA patch: the glyph fitted to the screen's pixels while tuning asks for it (`hint`).
-                let (base_outline, glyph_to_device) =
-                    crate::hint::hinted_glyph(o, base_outline.as_ref(), transform * glyph_transform)
-                        .unwrap_or((base_outline, transform * glyph_transform));
+                let opaque = matches!(paint, Paint::Color(c) if c.to_rgba().to_rgba8()[3] == u8::MAX);
+                // PdfCraft JA patch: a small glyph in an opaque solid colour drawn from its font's own pixel glyph
+                // (`pixel_glyphs`), or the glyph fitted to the screen's pixels (`hint`), while tuning asks for it.
+                let pixels = opaque
+                    .then(|| crate::pixel_glyphs::pixel_glyph(o, base_outline.as_ref(), transform * glyph_transform))
+                    .flatten();
+                let from_pixels = pixels.is_some();
+                let (base_outline, glyph_to_device) = pixels
+                    .or_else(|| crate::hint::hinted_glyph(o, base_outline.as_ref(), transform * glyph_transform))
+                    .unwrap_or((base_outline, transform * glyph_transform));
 
-                // PdfCraft JA patch: the edges of small glyphs drawn darker while tuning asks for it (`screen`).
-                let curve = crate::screen::glyph_coverage_curve(base_outline.as_ref(), glyph_to_device);
+                // PdfCraft JA patch: the edges of small glyphs drawn darker while tuning asks for it (`screen`); a
+                // glyph drawn from its pixels has no grey edges.
+                let curve = (!from_pixels)
+                    .then(|| crate::screen::glyph_coverage_curve(base_outline.as_ref(), glyph_to_device))
+                    .flatten();
                 vello_cpu::with_coverage_curve(curve, || {
                     self.fill_path(
                         base_outline.as_ref(),
@@ -2221,8 +2233,7 @@ impl Renderer {
                 });
                 // PdfCraft JA patch: small glyphs a little bolder on screen (`screen`). Only in an opaque solid colour:
                 // a translucent outline over the translucent fill would show as a darker rim.
-                let opaque = matches!(paint, Paint::Color(c) if c.to_rgba().to_rgba8()[3] == u8::MAX);
-                if let Some(line_width) = opaque
+                if let Some(line_width) = (opaque && !from_pixels)
                     .then(|| crate::screen::bold_outline_width(base_outline.as_ref(), glyph_to_device))
                     .flatten()
                 {

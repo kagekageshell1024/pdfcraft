@@ -99,6 +99,7 @@ fn the_look_redraws_screen_pictures_but_not_print_previews() {
         bold: true,
         hint: true,
         hint_both: true,
+        bitmaps: true,
         contrast: Contrast::Strong,
         lines: Contrast::Strong,
     };
@@ -107,6 +108,7 @@ fn the_look_redraws_screen_pictures_but_not_print_previews() {
     assert_ne!(screen(Look::PLAIN), screen(Look { bold: true, ..Look::PLAIN }));
     assert_ne!(screen(Look::PLAIN), screen(Look { hint: true, ..Look::PLAIN }));
     assert_ne!(screen(Look { hint: true, ..Look::PLAIN }), screen(Look { hint: true, hint_both: true, ..Look::PLAIN }));
+    assert_ne!(screen(Look::PLAIN), screen(Look { bitmaps: true, ..Look::PLAIN }));
     assert_ne!(screen(Look::PLAIN), screen(Look { contrast: Contrast::Light, ..Look::PLAIN }));
     assert_ne!(screen(Look { contrast: Contrast::Light, ..Look::PLAIN }), screen(Look { contrast: Contrast::Strong, ..Look::PLAIN }));
     assert_ne!(screen(Look::PLAIN), screen(Look { lines: Contrast::Light, ..Look::PLAIN }));

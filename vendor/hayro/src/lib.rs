@@ -64,6 +64,8 @@ mod renderer;
 mod screen;
 /// PdfCraft JA patch: glyphs fitted to the screen's pixels.
 mod hint;
+/// PdfCraft JA patch: small glyphs drawn from their font's own pixel glyphs.
+mod pixel_glyphs;
 
 pub use screen::{ScreenTuning, with_screen_tuning};
 /// PdfCraft patch: exported for its regression test.

@@ -140,6 +140,7 @@ impl CrispDisplay {
             bold: self.bold,
             hint: self.hint,
             hint_both: self.hint_both,
+            bitmaps: self.bitmaps,
             contrast: self.contrast,
             lines: self.lines,
         }
@@ -159,6 +160,8 @@ pub(crate) struct CrispDisplay {
     /// 文字を画素に合わせる (and whether both ways); off until the desktop app reads the saved choice, as `level`.
     pub hint: bool,
     pub hint_both: bool,
+    /// 小さい文字をフォントのドット文字で表示; off until the desktop app reads the saved choice, as `level`.
+    pub bitmaps: bool,
     /// 文字を濃く and 細い線を濃く; off until the desktop app reads the saved choices, as `level`.
     pub contrast: Contrast,
     pub lines: Contrast,
@@ -176,6 +179,7 @@ impl Default for CrispDisplay {
             bold: false,
             hint: false,
             hint_both: false,
+            bitmaps: false,
             contrast: Contrast::Off,
             lines: Contrast::Off,
             settings: None,
@@ -194,6 +198,7 @@ struct Saved {
     bold: bool,
     hint: bool,
     hint_both: bool,
+    bitmaps: bool,
     contrast: Contrast,
     lines: Contrast,
 }
@@ -210,6 +215,7 @@ impl Default for Saved {
             bold: look.bold,
             hint: look.hint,
             hint_both: look.hint_both,
+            bitmaps: look.bitmaps,
             contrast: look.contrast,
             lines: look.lines,
         }
@@ -250,8 +256,8 @@ impl PdfCraftApp {
     /// The desktop app: show pages with the saved strength (Medium when none is saved) and save changes to it.
     pub fn load_crisp_display(&mut self) {
         let Some(path) = settings_file() else { return };
-        let Saved { level, stripes, edges, snap, bold, hint, hint_both, contrast, lines } = read_saved(&path);
-        self.crisp = CrispDisplay { level, stripes, edges, snap, bold, hint, hint_both, contrast, lines, settings: Some(path) };
+        let Saved { level, stripes, edges, snap, bold, hint, hint_both, bitmaps, contrast, lines } = read_saved(&path);
+        self.crisp = CrispDisplay { level, stripes, edges, snap, bold, hint, hint_both, bitmaps, contrast, lines, settings: Some(path) };
     }
 
     /// Preferences: show pages with `look` and save it. Every page picture names its look in its revision, so the
@@ -262,7 +268,8 @@ impl PdfCraftApp {
         }
         let display = &mut self.crisp;
         (display.level, display.stripes, display.edges, display.snap, display.bold) = (look.crisp, look.stripes, look.edges, look.snap, look.bold);
-        (display.hint, display.hint_both, display.contrast, display.lines) = (look.hint, look.hint_both, look.contrast, look.lines);
+        (display.hint, display.hint_both, display.bitmaps) = (look.hint, look.hint_both, look.bitmaps);
+        (display.contrast, display.lines) = (look.contrast, look.lines);
         self.save_look();
     }
 
@@ -278,6 +285,7 @@ impl PdfCraftApp {
             bold: d.bold,
             hint: d.hint,
             hint_both: d.hint_both,
+            bitmaps: d.bitmaps,
             contrast: d.contrast,
             lines: d.lines,
         };

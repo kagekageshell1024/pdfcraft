@@ -32,6 +32,9 @@ pub const HINT_TEXT_TAG: u64 = 1 << 51;
 /// With [`HINT_TEXT_TAG`]: the tag bit asking for glyphs to be fitted both ways, their widths as well as their
 /// heights, so the strokes down small letters come out one solid pixel wide (hayro's `hint` patch).
 pub const HINT_BOTH_AXES_TAG: u64 = 1 << 46;
+/// The tag bit asking for small glyphs to be drawn from their font's own pixel glyphs where it has them for the size
+/// (hayro's `pixel_glyphs` patch).
+pub const BITMAP_TEXT_TAG: u64 = 1 << 45;
 /// Two tag bits asking for the edges of small outline glyphs to be drawn darker: 0 not at all, then light, medium
 /// and strong ([`TEXT_CONTRAST_SHIFT`] gives their place).
 pub const TEXT_CONTRAST_TAG: u64 = 0b11 << TEXT_CONTRAST_SHIFT;
@@ -81,9 +84,10 @@ pub(crate) fn tuning(tag: u64, lcd: Option<Lcd>) -> Option<hayro::ScreenTuning> 
     let bold = tag & BOLD_TEXT_TAG != 0;
     let hint_text = tag & HINT_TEXT_TAG != 0;
     let hint_both_axes = hint_text && tag & HINT_BOTH_AXES_TAG != 0;
+    let bitmap_text = tag & BITMAP_TEXT_TAG != 0;
     let contrast = ((tag >> TEXT_CONTRAST_SHIFT) & 0b11) as usize;
     let lines = ((tag >> LINE_CONTRAST_SHIFT) & 0b11) as usize;
-    if lcd.is_none() && !snap_strokes && !bold && !hint_text && contrast == 0 && lines == 0 {
+    if lcd.is_none() && !snap_strokes && !bold && !hint_text && !bitmap_text && contrast == 0 && lines == 0 {
         return None;
     }
     let (text_contrast, line_contrast) = (TEXT_CONTRAST[contrast], TEXT_CONTRAST[lines]);
@@ -97,6 +101,7 @@ pub(crate) fn tuning(tag: u64, lcd: Option<Lcd>) -> Option<hayro::ScreenTuning> 
         text_bold: if bold { BOLD_PIXELS } else { 0.0 },
         hint_text,
         hint_both_axes,
+        bitmap_text,
         text_contrast,
         line_contrast,
     })

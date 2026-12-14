@@ -9,9 +9,9 @@
 - ルートの `Cargo.toml` の `[patch.crates-io]` で `hayro = { path = "vendor/hayro" }` にしています。
   本家では、ここが `hayro = { git = "https://github.com/storytold/craft-libs", rev = "…" }` です。
 - 写しに加えた変更（図面向けの画面表示、[drawing-display.md](drawing-display.md)）:
-  - `vendor/hayro/src/screen.rs`、`vendor/hayro/src/hint.rs`（新しいファイル）
-  - `vendor/hayro/src/lib.rs` の `mod screen;`、`mod hint;` と `pub use screen::…`
-  - `vendor/hayro/src/renderer.rs` の `PdfCraft JA patch` と書いた6か所（`set_stroke_properties`、`stroke_path` の2か所、
+  - `vendor/hayro/src/screen.rs`、`vendor/hayro/src/hint.rs`、`vendor/hayro/src/pixel_glyphs.rs`（新しいファイル）
+  - `vendor/hayro/src/lib.rs` の `mod screen;`、`mod hint;`、`mod pixel_glyphs;` と `pub use screen::…`
+  - `vendor/hayro/src/renderer.rs` の `PdfCraft JA patch` と書いた7か所（`set_stroke_properties` の2か所、`stroke_path` の2か所、
     `fill_glyph` の3か所）
   - `vendor/vello_cpu/src/coverage.rs`（新しいファイル）と、`vendor/vello_cpu/src/lib.rs`・`src/dispatch/single_threaded.rs` の
     `PdfCraft JA patch` と書いた部分（文字と細い線を濃く。`vendor/vello_cpu` は本家の PdfCraft にもある写しなので、
@@ -26,7 +26,7 @@
 2. **変わっていたら、描画部を写し直す:**
    1. 新しい rev の craft-libs から `vendor/hayro` を写し直します（`Cargo.toml`、`Cargo.toml.orig`、`LICENSE-*`、`README.md`、
       `SOURCE.json`、`src/lib.rs`、`src/renderer.rs`、`examples/render.rs`）。
-   2. 上の変更をもう一度入れます。`screen.rs` と `hint.rs` はそのまま戻せます。`lib.rs` と `renderer.rs` は、`PdfCraft JA patch` の
+   2. 上の変更をもう一度入れます。`screen.rs`、`hint.rs`、`pixel_glyphs.rs` はそのまま戻せます。`lib.rs` と `renderer.rs` は、`PdfCraft JA patch` の
       部分を当て直します。
 3. **取り込み時の衝突を解く:** 本家の `Cargo.toml` は hayro を git から読む形のままなので、取り込むと衝突することがあります。
    - `hayro` の行は `path = "vendor/hayro"` のまま残し、ほかの行（`hayro-interpret` など）は本家の新しい rev にそろえます。

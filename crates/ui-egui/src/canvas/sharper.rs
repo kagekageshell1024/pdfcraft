@@ -22,6 +22,7 @@ pub(crate) const EDGES_ROW: &str = "appearance.edges";
 pub(crate) const SNAP_ROW: &str = "appearance.snap_lines";
 pub(crate) const BOLD_ROW: &str = "appearance.bold_text";
 pub(crate) const HINT_ROW: &str = "appearance.hint_text";
+pub(crate) const BITMAP_ROW: &str = "appearance.bitmap_text";
 pub(crate) const CONTRAST_ROW: &str = "appearance.text_contrast";
 pub(crate) const LINE_CONTRAST_ROW: &str = "appearance.line_contrast";
 
@@ -195,6 +196,8 @@ pub(crate) struct Look {
     pub hint: bool,
     /// With `hint`: fitted both ways, the strokes down small letters on whole pixels too.
     pub hint_both: bool,
+    /// Small text drawn from its font's own pixel glyphs where it has them (docs/my-fork/drawing-display.md).
+    pub bitmaps: bool,
     /// The edges of small text, and of letters drawn as lines, drawn darker (docs/my-fork/drawing-display.md).
     pub contrast: Contrast,
     /// The edges of other thin lines drawn darker; off on a fresh install, so a drawing's thin lines stay lighter
@@ -214,6 +217,7 @@ impl Default for Look {
             bold: false,
             hint: true,
             hint_both: false,
+            bitmaps: true,
             contrast: Contrast::default(),
             lines: Contrast::Off,
         }
@@ -230,6 +234,7 @@ impl Look {
         bold: false,
         hint: false,
         hint_both: false,
+        bitmaps: false,
         contrast: Contrast::Off,
         lines: Contrast::Off,
     };
@@ -248,6 +253,9 @@ impl Look {
             if self.hint_both {
                 tag |= pdfcraft_render::HINT_BOTH_AXES_TAG;
             }
+        }
+        if self.bitmaps {
+            tag |= pdfcraft_render::BITMAP_TEXT_TAG;
         }
         tag | self.contrast.tag(pdfcraft_render::TEXT_CONTRAST_SHIFT) | self.lines.tag(pdfcraft_render::LINE_CONTRAST_SHIFT)
     }
@@ -271,9 +279,9 @@ fn hint_id(look: Look) -> &'static str {
     }
 }
 
-/// The Preferences rows for the stripes, the edges, snapping, bold text, fitted text, darker text and darker lines
-/// (Appearance); not shown on the web.
-pub(crate) fn pref_rows(look: Look) -> [RowSpec<'static>; 7] {
+/// The Preferences rows for the stripes, the edges, snapping, bold text, fitted text, pixel text, darker text and
+/// darker lines (Appearance); not shown on the web.
+pub(crate) fn pref_rows(look: Look) -> [RowSpec<'static>; 8] {
     let stripes: Vec<Entry<&'static str>> = Stripes::ALL.into_iter().map(|s| Entry::new(s.id(), s.label().to_string())).collect();
     let edges: Vec<Entry<&'static str>> = Edges::ALL.into_iter().map(|e| Entry::new(e.id(), e.label().to_string())).collect();
     let contrast: Vec<Entry<&'static str>> = Contrast::ALL.into_iter().map(|c| Entry::new(c.id(), c.label().to_string())).collect();
@@ -310,6 +318,16 @@ pub(crate) fn pref_rows(look: Look) -> [RowSpec<'static>; 7] {
                 "Heights only places the horizontal strokes and the top and bottom of letters on whole pixels; letter shapes barely change. Both ways also places the vertical strokes on pixels, so small letters come out thin and solid, with slightly changed shapes. Spacing doesn't change. Applies to TrueType and OpenType text.",
             ))
             .visible(cfg!(not(target_arch = "wasm32"))),
+        RowSpec::new(
+            BITMAP_ROW,
+            text("小さい文字をフォントのドット文字で表示", "Show small text with the font's pixel glyphs"),
+            RowKind::Bool(look.bitmaps),
+        )
+        .help(text(
+            "ＭＳ ゴシックなど、小さい大きさ用に1画素ずつ作った文字（埋め込みビットマップ）を持つフォントでは、その文字で表示します。Windows と同じように、小さい漢字が黒い1画素の線でくっきり見えます。画面での大きさがドット文字の大きさと少し違うときは、字がわずかに大きく、または小さく見えます。",
+            "For fonts with glyphs drawn pixel by pixel for small sizes (embedded bitmaps), such as the Japanese fonts of Windows, shows small text with them: small characters come out in solid one-pixel strokes, as on Windows. Text may look slightly larger or smaller when its size on screen differs a little from the pixel glyphs'.",
+        ))
+        .visible(cfg!(not(target_arch = "wasm32"))),
         RowSpec::new(CONTRAST_ROW, text("文字を濃く（コントラスト）", "Darker text (contrast)"), RowKind::choice(look.contrast.id(), contrast))
             .help(text(
                 "小さい文字の縁の灰色を濃くして、芯が黒く見えるようにします。形は太らないので、画数の多い漢字もつぶれません。図面の、線で描いた文字や小さな記号には半分の強さで効きます。",

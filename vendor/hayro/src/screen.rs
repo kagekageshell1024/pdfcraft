@@ -5,7 +5,9 @@
 //!
 //! - Thin strokes are kept at least one *screen* pixel wide. A picture drawn more finely along one axis for an LCD
 //!   panel's stripes counts its device pixels per screen pixel in [`ScreenTuning::grid`]; without this, the minimum
-//!   width of one device pixel came out a third of a screen pixel, and hairlines faded.
+//!   width of one device pixel came out a third of a screen pixel, and hairlines faded. A stroke made wider so has
+//!   flat ends ([`widened_cap`]): round or square ends grown with it shortened the gaps of dotted lines drawn as
+//!   short strokes, until they ran together.
 //! - Thin strokes that run across or down the screen are snapped to whole screen pixels (the idea of the PDF's
 //!   automatic stroke adjustment, ISO 32000-2 §10.7.5): their width rounded to whole pixels, their position to
 //!   pixel centres (odd widths) or pixel edges (even widths), so a hairline is one solid pixel rather than two grey
@@ -14,11 +16,13 @@
 //!   its longest straight part along it needs: drawings often draw their text as short strokes, and snapped one by
 //!   one, their letters fill in.
 //! - Small outline glyphs are drawn a little bolder, by stroking their outline after filling it.
-//! - Outline glyphs are fitted to the screen's pixels (`hint`).
+//! - Outline glyphs are fitted to the screen's pixels (`hint`), or small ones drawn from their font's own pixel glyphs
+//!   (`pixel_glyphs`).
 //! - The grey edge pixels of small outline glyphs and of thin strokes are drawn darker (vello_cpu's coverage curve),
 //!   so thin letter strokes and thin lines get a dark core without growing; the faint fringe of a thin stroke is drawn
 //!   fainter still, so its edges look sharper. Text, and strokes small enough to be letters drawn as lines, follow
-//!   the text contrast; longer lines follow a contrast of their own, so a drawing can keep thin lines light.
+//!   the text contrast; longer lines, and single straight strokes (the dashes of a dotted line), follow a contrast of
+//!   their own, so a drawing can keep thin lines light.
 
 use std::cell::Cell;
 
@@ -39,6 +43,8 @@ pub struct ScreenTuning {
     pub hint_text: bool,
     /// With `hint_text`: fit their widths too, so the strokes down a letter land on whole pixels as well (`hint`).
     pub hint_both_axes: bool,
+    /// Draw small glyphs from their font's own pixel glyphs where it has them for the size (`pixel_glyphs`).
+    pub bitmap_text: bool,
     /// How much darker the edge pixels of small outline glyphs are drawn: a pixel covered `a` (0 to 1) is painted as
     /// covered `a·(1 + k)/(1 + k·a)` ([`contrast_curve`]); thin strokes small enough to be letters ([`letter_like`])
     /// get half of it through [`line_curve`]; 0 draws them as they are.
@@ -56,6 +62,7 @@ impl Default for ScreenTuning {
             text_bold: 0.0,
             hint_text: false,
             hint_both_axes: false,
+            bitmap_text: false,
             text_contrast: 0.0,
             line_contrast: 0.0,
         }
@@ -294,8 +301,9 @@ pub(crate) fn thin_stroke_curve(path: &BezPath, transform: Affine, line_width: f
 }
 
 /// Whether `path`, drawn through `screen`, is small enough to be letters drawn as lines or a small symbol: its box is
-/// at most [`BOLD_UP_TO`] screen pixels tall or wide (a line of text is long but low) and none of its straight parts
-/// is longer than that. A long line, even a thin one, is not.
+/// at most [`BOLD_UP_TO`] screen pixels tall or wide (a line of text is long but low), none of its straight parts is
+/// longer than that, and it is more than one straight part. A long line, even a thin one, is not; nor is a single
+/// short straight stroke, which is as often the dash of a dotted line as a stroke of a letter.
 fn letter_like(path: &BezPath, screen: Affine) -> bool {
     let bbox = screen.transform_rect_bbox(kurbo::Shape::bounding_box(path));
     if bbox.width().min(bbox.height()) > BOLD_UP_TO {
@@ -303,7 +311,21 @@ fn letter_like(path: &BezPath, screen: Affine) -> bool {
     }
     let elements: Vec<PathEl> = path.elements().to_vec();
     let ends: Vec<Option<Point>> = elements.iter().map(|el| el.end_point().map(|p| screen * p)).collect();
-    straight_parts(&elements, &ends).iter().all(|&(_, _, a, b)| (b - a).hypot() <= BOLD_UP_TO)
+    let parts = straight_parts(&elements, &ends);
+    let curves = elements.iter().filter(|el| matches!(el, PathEl::QuadTo(..) | PathEl::CurveTo(..))).count();
+    parts.len() + curves > 1 && parts.iter().all(|&(_, _, a, b)| (b - a).hypot() <= BOLD_UP_TO)
+}
+
+/// While tuning: the ends to stroke `path` with, its ends being `cap` and its width `line_width` (in user units)
+/// after a thin stroke was made `widened` to the minimum width. A widened stroke has flat ends, so its round or square
+/// ends don't grow with its width: the dashes of a dotted line drawn as short strokes keep their length and their
+/// gaps. A stroke no longer than its width (a dot) keeps its ends, which are all there is of it.
+pub(crate) fn widened_cap(path: &BezPath, cap: kurbo::Cap, widened: bool, line_width: f32) -> kurbo::Cap {
+    if !widened || cap == kurbo::Cap::Butt || current().is_none() {
+        return cap;
+    }
+    let bbox = kurbo::Shape::bounding_box(path);
+    if bbox.width().max(bbox.height()) > f64::from(line_width) { kurbo::Cap::Butt } else { cap }
 }
 
 /// A thin stroke's curve: [`contrast_curve`] over the coverage above [`FRINGE`], so its core comes out darker; below
@@ -351,9 +373,11 @@ mod tests {
 
     #[test]
     fn letters_drawn_as_lines_are_told_from_long_lines() {
-        let letter = line((0.0, 0.0), (0.0, 8.0));
+        let mut letter = line((0.0, 0.0), (4.0, 8.0));
+        letter.line_to((8.0, 0.0));
         assert!(letter_like(&letter, Affine::IDENTITY));
         assert!(!letter_like(&line((0.0, 0.0), (200.0, 0.0)), Affine::IDENTITY), "a long line");
+        assert!(!letter_like(&line((0.0, 0.0), (0.0, 8.0)), Affine::IDENTITY), "a dash");
         assert!(!letter_like(&letter, Affine::scale(10.0)), "the same stroke drawn large");
     }
 

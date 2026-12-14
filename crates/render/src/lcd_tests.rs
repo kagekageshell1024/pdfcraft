@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use super::{
-    BOLD_TEXT_TAG, HINT_BOTH_AXES_TAG, HINT_TEXT_TAG, LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG, LINE_CONTRAST_SHIFT, SNAP_STROKES_TAG,
-    TEXT_CONTRAST_SHIFT,
+    BITMAP_TEXT_TAG, BOLD_TEXT_TAG, HINT_BOTH_AXES_TAG, HINT_TEXT_TAG, LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG, LINE_CONTRAST_SHIFT,
+    SNAP_STROKES_TAG, TEXT_CONTRAST_SHIFT,
 };
 use crate::{PageRenderer, RenderConfig, RenderRequest, RenderedPage, RequestKind, Tile};
 
@@ -236,7 +236,9 @@ fn contrast_darkens_text_and_thin_lines_without_growing_them() {
 
     let line = page("0 0 0 RG 0.3 w 0 0 m 40 13 l S");
     assert_eq!(cover(&line, strong), cover(&line, 0), "text contrast leaves a long line as it is");
-    let letter = page("0 0 0 RG 0.3 w 2 2 m 7 6 l S");
+    let dash = page("0 0 0 RG 0.3 w 2 2 m 7 6 l S");
+    assert_eq!(cover(&dash, strong), cover(&dash, 0), "text contrast leaves a single short stroke, a dash, as it is");
+    let letter = page("0 0 0 RG 0.3 w 2 2 m 5 6 l 8 2 l S");
     let (plain, dark) = (cover(&letter, 0), cover(&letter, strong));
     assert_eq!(touched(&dark), touched(&plain), "the letter-sized stroke covers the same pixels");
     assert!(plain.iter().zip(&dark).any(|(a, b)| *a >= 80 && b > a), "text contrast darkens a letter-sized stroke");
@@ -250,4 +252,116 @@ fn contrast_darkens_text_and_thin_lines_without_growing_them() {
 
     let fill = page("0 0 0 rg 5.3 5.3 20.4 7.7 re f");
     assert_eq!(pixels(&render(&fill, 0, None)), pixels(&render(&fill, strong | strong_lines, None)), "fills are drawn as before");
+}
+
+/// A thin dash with round ends, made wider to the minimum width while tuning, keeps flat ends, so its ends don't grow
+/// with its width and close the gaps of a dotted line: it touches fewer pixels than drawn untuned, where the ends
+/// grow. A dot, a stroke no longer than its width, keeps its round ends and is still drawn.
+#[test]
+fn a_widened_thin_dash_keeps_its_length() {
+    let tuned = 1 << TEXT_CONTRAST_SHIFT;
+    let touched = |p: &RenderedPage| pixels(p).iter().filter(|px| px[1] < 250).count();
+    let dash = page("0 0 0 RG 1 J 0.1 w 10 20.3 m 14 20.3 l S");
+    assert!(touched(&render(&dash, tuned, None)) < touched(&render(&dash, 0, None)));
+    let dot = page("0 0 0 RG 1 J 0.1 w 20.3 20.3 m 20.3 20.3 l S");
+    assert!(ink(&render(&dot, tuned, None)) > 0, "the dot is drawn");
+}
+
+/// A 40 × 40 pt page whose content is `content`, with a test font as the CID font /F1 (Identity-H): glyph 1 is an
+/// outline square, and the font carries a pixel glyph for it at 8 pixels to the em only.
+fn page_with_pixel_font(content: &str) -> Arc<Vec<u8>> {
+    let font = pixel_font();
+    let mut pdf = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n".to_vec();
+    pdf.extend_from_slice(b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] /Contents 4 0 R\n");
+    pdf.extend_from_slice(b"/Resources << /Font << /F1 5 0 R >> >> >> endobj\n");
+    pdf.extend_from_slice(format!("4 0 obj << /Length {} >> stream\n{content}\nendstream endobj\n", content.len()).as_bytes());
+    pdf.extend_from_slice(b"5 0 obj << /Type /Font /Subtype /Type0 /BaseFont /Pixels /Encoding /Identity-H /DescendantFonts [6 0 R] >> endobj\n");
+    pdf.extend_from_slice(b"6 0 obj << /Type /Font /Subtype /CIDFontType2 /BaseFont /Pixels /CIDToGIDMap /Identity\n");
+    pdf.extend_from_slice(b"/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 /FontDescriptor 7 0 R >> endobj\n");
+    pdf.extend_from_slice(b"7 0 obj << /Type /FontDescriptor /FontName /Pixels /Flags 4 /FontBBox [0 -200 1000 800] /ItalicAngle 0\n");
+    pdf.extend_from_slice(b"/Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 8 0 R >> endobj\n");
+    pdf.extend_from_slice(format!("8 0 obj << /Length {0} /Length1 {0} >> stream\n", font.len()).as_bytes());
+    pdf.extend_from_slice(&font);
+    pdf.extend_from_slice(b"\nendstream endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n");
+    Arc::new(pdf)
+}
+
+/// A TrueType font of two glyphs, 1000 units to the em: glyph 0 empty, glyph 1 a square from (100, 0) to (800, 700),
+/// with an 8-pixel black-and-white pixel glyph for glyph 1 (EBLC and EBDT), a 6 × 6 block on the baseline.
+fn pixel_font() -> Vec<u8> {
+    fn be(out: &mut Vec<u8>, values: &[(i64, usize)]) {
+        for &(value, bytes) in values {
+            out.extend_from_slice(&value.to_be_bytes()[8 - bytes..]);
+        }
+    }
+    let mut head = Vec::new();
+    be(&mut head, &[(0x0001_0000, 4), (0x0001_0000, 4), (0, 4), (0x5F0F_3CF5, 4), (0x000B, 2), (1000, 2), (0, 8), (0, 8)]);
+    be(&mut head, &[(0, 2), (0, 2), (800, 2), (700, 2), (0, 2), (6, 2), (2, 2), (0, 2), (0, 2)]);
+    let mut hhea = Vec::new();
+    be(&mut hhea, &[(0x0001_0000, 4), (800, 2), (-200, 2), (0, 2), (1000, 2), (0, 2), (0, 2), (800, 2), (1, 2), (0, 2), (0, 2)]);
+    be(&mut hhea, &[(0, 2), (0, 2), (0, 2), (0, 2), (0, 2), (2, 2)]);
+    let mut maxp = Vec::new();
+    be(&mut maxp, &[(0x0001_0000, 4), (2, 2), (4, 2), (1, 2), (0, 2), (0, 2), (2, 2)]);
+    be(&mut maxp, &[(0, 2), (0, 2), (0, 2), (0, 2), (0, 2), (0, 2), (0, 2), (0, 2)]);
+    let mut hmtx = Vec::new();
+    be(&mut hmtx, &[(1000, 2), (0, 2), (1000, 2), (100, 2)]);
+    // One contour of four on-curve points, (100, 0) (100, 700) (800, 700) (800, 0), as 16-bit deltas.
+    let mut glyf = Vec::new();
+    be(&mut glyf, &[(1, 2), (100, 2), (0, 2), (800, 2), (700, 2), (3, 2), (0, 2)]);
+    glyf.extend_from_slice(&[1, 1, 1, 1]);
+    be(&mut glyf, &[(100, 2), (0, 2), (700, 2), (0, 2), (0, 2), (700, 2), (0, 2), (-700, 2)]);
+    glyf.extend_from_slice(&[0, 0]);
+    let mut loca = Vec::new();
+    be(&mut loca, &[(0, 2), (0, 2), ((glyf.len() / 2) as i64, 2)]);
+    // The pixel glyph: small metrics (height 6, width 6, bearing x 1, bearing y 6, advance 8), rows byte-aligned.
+    let mut ebdt = Vec::new();
+    be(&mut ebdt, &[(2, 2), (0, 2)]);
+    ebdt.extend_from_slice(&[6, 6, 1, 6, 8]);
+    ebdt.extend_from_slice(&[0b1111_1100; 6]);
+    let glyph_len = (ebdt.len() - 4) as i64;
+    let mut eblc = Vec::new();
+    be(&mut eblc, &[(2, 2), (0, 2), (1, 4)]);
+    // One size: its index subtables at offset 56, 24 bytes of them, one of them; line metrics across and down.
+    be(&mut eblc, &[(56, 4), (24, 4), (1, 4), (0, 4)]);
+    let line_metrics = [7u8, 0xFF, 8, 1, 0, 0, 0, 0, 7, 0xFF, 0, 0];
+    eblc.extend_from_slice(&line_metrics);
+    eblc.extend_from_slice(&line_metrics);
+    be(&mut eblc, &[(1, 2), (1, 2), (8, 1), (8, 1), (1, 1), (1, 1)]);
+    // The index subtable array (glyphs 1 to 1, its subtable 8 bytes on), then the subtable: format 1, image format 1,
+    // the images from offset 4 of EBDT, glyph 1's image from 0 to its length.
+    be(&mut eblc, &[(1, 2), (1, 2), (8, 4)]);
+    be(&mut eblc, &[(1, 2), (1, 2), (4, 4), (0, 4), (glyph_len, 4)]);
+    let tables: [(&[u8; 4], Vec<u8>); 8] =
+        [(b"EBDT", ebdt), (b"EBLC", eblc), (b"glyf", glyf), (b"head", head), (b"hhea", hhea), (b"hmtx", hmtx), (b"loca", loca), (b"maxp", maxp)];
+    let mut font = Vec::new();
+    be(&mut font, &[(0x0001_0000, 4), (tables.len() as i64, 2), (128, 2), (3, 2), (0, 2)]);
+    let mut offset = 12 + 16 * tables.len();
+    let mut body = Vec::new();
+    for (tag, data) in &tables {
+        font.extend_from_slice(*tag);
+        be(&mut font, &[(0, 4), (offset as i64, 4), (data.len() as i64, 4)]);
+        body.extend_from_slice(data);
+        while body.len() % 4 != 0 {
+            body.push(0);
+        }
+        offset = 12 + 16 * tables.len() + body.len();
+    }
+    font.extend_from_slice(&body);
+    font
+}
+
+/// Text at 8 pixels to the em, where its font has pixel glyphs, is drawn from them: every pixel of it is paper or
+/// ink, the edges of the outline square at a fractional place drawn as before are grey; turned a quarter round
+/// alike. At 9 pixels to the em, where the font has none, it is drawn as before; so is everything with none asked.
+#[test]
+fn small_text_is_drawn_from_its_fonts_pixel_glyphs() {
+    for text in ["BT /F1 4 Tf 5.3 20.37 Td <0001> Tj ET", "BT /F1 4 Tf 0 1 -1 0 20.37 5.3 Tm <0001> Tj ET"] {
+        let pdf = page_with_pixel_font(text);
+        let (plain, pixel) = (render(&pdf, 0, None), render(&pdf, BITMAP_TEXT_TAG, None));
+        assert!(greys(&plain) > 0, "{text}: the outline is drawn with grey edges");
+        assert!(ink(&pixel) > 0, "{text}: the pixel glyph is drawn");
+        assert_eq!(greys(&pixel), 0, "{text}: drawn from whole pixels");
+    }
+    let larger = page_with_pixel_font("BT /F1 4.5 Tf 5.3 20.37 Td <0001> Tj ET");
+    assert_eq!(pixels(&render(&larger, BITMAP_TEXT_TAG, None)), pixels(&render(&larger, 0, None)), "no pixel glyph at 9 pixels");
 }

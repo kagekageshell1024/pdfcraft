@@ -702,6 +702,8 @@ impl PreferencesModel for Prefs<'_> {
             }
             (crate::canvas::sharper::SNAP_ROW, PrefValue::Bool(v)) => d.crisp.snap = v,
             (crate::canvas::sharper::BOLD_ROW, PrefValue::Bool(v)) => d.crisp.bold = v,
+            // PdfCraft JA: 小さい文字をフォントのドット文字で表示.
+            (crate::canvas::sharper::BITMAP_ROW, PrefValue::Bool(v)) => d.crisp.bitmaps = v,
             ("appearance.edge_shadows", PrefValue::Bool(v)) => d.show_page_edge_shadows = v,
             ("view.form_reminder", PrefValue::Bool(v)) => d.show_form_field_reminder = v,
             ("appearance.highlight_fields", PrefValue::Bool(v)) => d.highlight_fields = v,
@@ -1076,7 +1078,7 @@ impl Prefs<'_> {
             RowSpec::new("appearance.reading.line_art", tl!("Change the colour of line art as well as text"), RowKind::Bool(line_art))
                 .enabled(custom),
         ];
-        let [stripes, edges, snap, bold, hint, contrast, lines] = crate::canvas::sharper::pref_rows(d.crisp);
+        let [stripes, edges, snap, bold, hint, bitmaps, contrast, lines] = crate::canvas::sharper::pref_rows(d.crisp);
         let display = vec![
             crate::canvas::crisp::pref_row(d.crisp.crisp),
             stripes,
@@ -1084,6 +1086,7 @@ impl Prefs<'_> {
             snap,
             bold,
             hint,
+            bitmaps,
             contrast,
             lines,
             RowSpec::new("appearance.edge_shadows", tl!("Show Page Edge Shadows"), RowKind::Bool(d.show_page_edge_shadows)),

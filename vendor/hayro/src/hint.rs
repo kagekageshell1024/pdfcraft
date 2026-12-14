@@ -32,7 +32,7 @@ use skrifa::{FontRef, MetadataProvider};
 use crate::screen::{current, to_screen};
 
 /// The units to an em that hayro's glyph outlines are drawn in.
-const UNITS: f64 = 1000.0;
+pub(crate) const UNITS: f64 = 1000.0;
 /// The smallest size hinted, in screen pixels to the em: smaller letters are not read.
 const HINT_FROM: f64 = 4.0;
 /// The largest size hinted, in screen pixels to the em: larger letters gain little.
@@ -49,7 +49,7 @@ const MOVES_UP_TO: f64 = 2.5;
 /// Marks a size step hinted both ways, so the two hintings of one size are kept apart (a step is below 2^13).
 const BOTH_AXES: u32 = 1 << 20;
 /// How far apart, as a share, a glyph's width and height on screen may be and still be hinted both ways.
-const SQUARE: f64 = 0.01;
+pub(crate) const SQUARE: f64 = 0.01;
 
 /// What is kept of a font.
 #[derive(Default)]
@@ -79,16 +79,7 @@ thread_local! {
 pub(crate) fn hinted_glyph(glyph: &OutlineGlyph, outline: &BezPath, transform: Affine) -> Option<(Rc<BezPath>, Affine)> {
     let tuning = current().filter(|t| t.hint_text)?;
     let screen = to_screen(transform, tuning.grid);
-    let [a, b, c, d, _, _] = screen.as_coeffs();
-    let tolerance = 1e-4 * a.hypot(b).max(c.hypot(d));
-    // The font's heights run down the screen (upright text) or across it (text turned a quarter round).
-    let (height, width, upright) = if b.abs() <= tolerance && c.abs() <= tolerance {
-        (d.abs(), a.abs(), true)
-    } else if a.abs() <= tolerance && d.abs() <= tolerance {
-        (c.abs(), b.abs(), false)
-    } else {
-        return None;
-    };
+    let (height, width, upright) = quarter_turned(screen)?;
     // Hinting both ways puts the font's pixels on the screen's only where they are as wide as they are tall.
     let both = tuning.hint_both_axes && (width - height).abs() <= SQUARE * height;
     let pixels = height * UNITS;
@@ -110,6 +101,33 @@ pub(crate) fn hinted_glyph(glyph: &OutlineGlyph, outline: &BezPath, transform: A
         (e.round(), f)
     };
     Some((path, Affine::scale_non_uniform(tuning.grid[0], tuning.grid[1]) * Affine::new([a, b, c, d, e, f])))
+}
+
+/// How tall and how wide a font unit drawn through `screen` is in screen pixels, and whether the text stands upright;
+/// `None` for text slanted or turned other than by quarter turns. The font's heights run down the screen (upright
+/// text) or across it (text turned a quarter round).
+pub(crate) fn quarter_turned(screen: Affine) -> Option<(f64, f64, bool)> {
+    let [a, b, c, d, _, _] = screen.as_coeffs();
+    let tolerance = 1e-4 * a.hypot(b).max(c.hypot(d));
+    if b.abs() <= tolerance && c.abs() <= tolerance {
+        Some((d.abs(), a.abs(), true))
+    } else if a.abs() <= tolerance && d.abs() <= tolerance {
+        Some((c.abs(), b.abs(), false))
+    } else {
+        None
+    }
+}
+
+/// Whether `outline`, hayro's outline of `glyph` in font units, is the font's own (`font`'s), not one the reader
+/// changed (a substitute font stretched to the PDF's widths, a simulated bold).
+pub(crate) fn fonts_own_outline(font: &FontRef, glyph: &OutlineGlyph, outline: &BezPath) -> bool {
+    let Some(source) = font.outline_glyphs().get(glyph.glyph_id()) else { return false };
+    let mut plain = Pen::default();
+    if source.draw(DrawSettings::unhinted(Size::new(UNITS as f32), LocationRef::default()), &mut plain).is_err() {
+        return false;
+    }
+    let plain = plain.0;
+    !plain.elements().is_empty() && !outline.elements().is_empty() && near(plain.bounding_box(), outline.bounding_box(), SAME_OUTLINE)
 }
 
 impl Hinted {
@@ -135,12 +153,12 @@ impl Hinted {
             return None;
         }
         let source = outlines.get(glyph.glyph_id())?;
+        if !fonts_own_outline(&font, glyph, outline) {
+            return None;
+        }
         let mut plain = Pen::default();
         source.draw(DrawSettings::unhinted(Size::new(UNITS as f32), LocationRef::default()), &mut plain).ok()?;
         let plain = plain.0;
-        if plain.elements().is_empty() || outline.elements().is_empty() || !near(plain.bounding_box(), outline.bounding_box(), SAME_OUTLINE) {
-            return None;
-        }
         let face = self.faces.entry(data.cache_key).or_default();
         let instance = match face.sizes.entry(step) {
             Entry::Occupied(found) => found.into_mut(),
