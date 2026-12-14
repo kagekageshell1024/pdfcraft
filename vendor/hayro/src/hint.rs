@@ -5,9 +5,10 @@
 //! hinting: the heights in it (its horizontal stems, baseline, x-height and cap height) land on whole pixels, while
 //! its widths and the spacing between glyphs stay as they are. Its baseline moves to the nearest whole pixel, at most
 //! half a pixel. Asked to fit both ways ([`ScreenTuning::hint_both_axes`](crate::ScreenTuning::hint_both_axes)), it
-//! is hinted fully instead (the hinting meant for black-and-white pixels): the strokes down a letter land on whole
-//! pixels too, so a small letter's strokes come out one solid pixel wide, and the glyph's start moves to the nearest
-//! whole pixel both ways; the spacing between glyphs stays as it is. With none asked for, nothing here changes a
+//! is hinted fully instead (the hinting meant for black-and-white pixels), always by the automatic hinter, since a
+//! font's own instructions mostly fit heights only: the strokes down a letter land on whole pixels too, so a small
+//! letter's strokes come out one solid pixel wide, and the glyph's start moves to the nearest whole pixel both ways;
+//! the spacing between glyphs stays as it is. With none asked for, nothing here changes a
 //! pixel, so print, export and every other render draw as before.
 //!
 //! Drawn as before: Type 1 and bare CFF fonts (they have no font tables to hint with), Type 3 glyphs, fonts whose
@@ -145,7 +146,9 @@ impl Hinted {
             Entry::Occupied(found) => found.into_mut(),
             Entry::Vacant(slot) => {
                 self.sizes += 1;
-                let engine = if outlines.prefer_interpreter() {
+                // Hinted both ways: the automatic hinter, which snaps the strokes down a letter as well; a font's own
+                // instructions (often made by an automatic hinter that fits heights only) may leave them where they are.
+                let engine = if step & BOTH_AXES == 0 && outlines.prefer_interpreter() {
                     Engine::Interpreter
                 } else {
                     Engine::Auto(Some(face.styles.get_or_insert_with(|| GlyphStyles::new(&outlines)).clone()))
