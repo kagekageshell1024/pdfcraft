@@ -1,7 +1,8 @@
 # PdfCraft JA patch: a copy of craft-libs' crates/pages at rev 9888a585552d872ec94734daf064f96a0a25c41e, used through the root Cargo.toml's
 # [patch."https://github.com/storytold/craft-libs"] (docs/my-fork/upstream-sync.md). Cargo.toml.orig is the crate's
 # own manifest; here its workspace settings are written out, its paths in craft-libs are git dependencies at the same
-# rev, and its tests and dev-dependencies are left out. The fork's change: PageThumbnails::document
+# rev (with their version, as the workspace writes them, so cargo-deny does not take them for wildcards), and its
+# tests and dev-dependencies are left out. The fork's change: PageThumbnails::document
 # (src/ui/thumbnails.rs), so page grids of different documents keep their pictures apart.
 [package]
 name = "craft-pages"
@@ -22,12 +23,12 @@ ui = ["dep:craft-behavior", "dep:craft-keymap", "dep:craft-ui", "dep:craft-theme
 screen-testing = ["ui", "craft-ui/testing"]
 
 [dependencies]
-craft-text = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e", default-features = false }
+craft-text = { git = "https://github.com/storytold/craft-libs", version = "0.1.0", rev = "9888a585552d872ec94734daf064f96a0a25c41e", default-features = false }
 kurbo = "0.13"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true }
-craft-behavior = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e", optional = true }
-craft-keymap = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e", optional = true }
-craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e", optional = true }
-craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e", optional = true }
+craft-behavior = { git = "https://github.com/storytold/craft-libs", version = "0.1.0", rev = "9888a585552d872ec94734daf064f96a0a25c41e", optional = true }
+craft-keymap = { git = "https://github.com/storytold/craft-libs", version = "0.1.0", rev = "9888a585552d872ec94734daf064f96a0a25c41e", optional = true }
+craft-ui = { git = "https://github.com/storytold/craft-libs", version = "0.1.0", rev = "9888a585552d872ec94734daf064f96a0a25c41e", optional = true }
+craft-theme = { git = "https://github.com/storytold/craft-libs", version = "0.1.0", rev = "9888a585552d872ec94734daf064f96a0a25c41e", optional = true }
 egui = { version = "0.37", default-features = false, optional = true }
