@@ -352,16 +352,20 @@ fn pixel_font() -> Vec<u8> {
 
 /// Text at 8 pixels to the em, where its font has pixel glyphs, is drawn from them: every pixel of it is paper or
 /// ink, the edges of the outline square at a fractional place drawn as before are grey; turned a quarter round
-/// alike. At 9 pixels to the em, where the font has none, it is drawn as before; so is everything with none asked.
+/// alike, and at 7.4 pixels, near enough below. At 9 pixels to the em, a whole pixel larger, and at 7 pixels, a
+/// whole pixel smaller, it is drawn as before; so is everything with none asked.
 #[test]
 fn small_text_is_drawn_from_its_fonts_pixel_glyphs() {
-    for text in ["BT /F1 4 Tf 5.3 20.37 Td <0001> Tj ET", "BT /F1 4 Tf 0 1 -1 0 20.37 5.3 Tm <0001> Tj ET"] {
+    let near = ["BT /F1 4 Tf 5.3 20.37 Td <0001> Tj ET", "BT /F1 4 Tf 0 1 -1 0 20.37 5.3 Tm <0001> Tj ET", "BT /F1 3.7 Tf 5.3 20.37 Td <0001> Tj ET"];
+    for text in near {
         let pdf = page_with_pixel_font(text);
         let (plain, pixel) = (render(&pdf, 0, None), render(&pdf, BITMAP_TEXT_TAG, None));
         assert!(greys(&plain) > 0, "{text}: the outline is drawn with grey edges");
         assert!(ink(&pixel) > 0, "{text}: the pixel glyph is drawn");
         assert_eq!(greys(&pixel), 0, "{text}: drawn from whole pixels");
     }
-    let larger = page_with_pixel_font("BT /F1 4.5 Tf 5.3 20.37 Td <0001> Tj ET");
-    assert_eq!(pixels(&render(&larger, BITMAP_TEXT_TAG, None)), pixels(&render(&larger, 0, None)), "no pixel glyph at 9 pixels");
+    for (size, far) in [(4.5, "9 pixels"), (3.5, "7 pixels")] {
+        let far_off = page_with_pixel_font(&format!("BT /F1 {size} Tf 5.3 20.37 Td <0001> Tj ET"));
+        assert_eq!(pixels(&render(&far_off, BITMAP_TEXT_TAG, None)), pixels(&render(&far_off, 0, None)), "no pixel glyph at {far}");
+    }
 }
