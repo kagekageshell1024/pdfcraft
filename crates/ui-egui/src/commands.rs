@@ -304,14 +304,17 @@ impl PdfCraftApp {
                 }
             }
             // PdfCraft JA: the find bar's Previous and Next buttons and their keys (F3, Ctrl+G) fire these.
-            "find.next" | "find.previous" => {
-                if let Some(view) = active.and_then(|i| self.views.get_mut(i)) {
-                    view.find_step(id == "find.next");
-                }
-            }
+            "find.next" | "find.previous" => self.find_step_in_the_active_view(id == "find.next"),
             _ => return false,
         }
         true
+    }
+
+    /// PdfCraft JA: go to the next or the previous match of the active document's find bar.
+    fn find_step_in_the_active_view(&mut self, forward: bool) {
+        if let Some(view) = self.active.and_then(|i| self.views.get_mut(i)) {
+            view.find_step(forward);
+        }
     }
 
     /// Switches between light and dark from the mode the interface shows now.

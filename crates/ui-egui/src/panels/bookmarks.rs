@@ -172,6 +172,12 @@ fn landing<'a>(rows: impl Iterator<Item = &'a Vec<usize>>, mv: &ReorderMove<Vec<
     (held != to_parent.as_slice() || index != place).then_some((to_parent, index))
 }
 
+/// PdfCraft JA: the action a drag in the list makes; `None` when it moves nothing.
+fn dropped(rows: &Rows<'_>, mv: ReorderMove<Vec<usize>>) -> Option<BmAction> {
+    let (to_parent, index) = landing(rows.0.iter().map(|row| &row.path), &mv)?;
+    Some(BmAction::Move { from: mv.key, to_parent, index })
+}
+
 /// PdfCraft JA: the path `to_parent` has once the bookmark at `from` is out of its old place: a later sibling of
 /// `from`, on the way to the parent, moves up by one (as `pdfcraft_organize::move_bookmark` counts).
 fn parent_after_removal(from: &[usize], to_parent: &[usize]) -> Vec<usize> {
@@ -394,10 +400,9 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
                 }
             }
             CollectionEvent::ContextMenu(request) if editable => target = Some(request.key),
-            CollectionEvent::Reorder(EditEvent::Set { after, .. } | EditEvent::Commit { after, .. }) if draggable => {
-                if let Some((to_parent, index)) = landing(rows.0.iter().map(|row| &row.path), &after) {
-                    result.bookmark = Some(BmAction::Move { from: after.key, to_parent, index });
-                }
+            // PdfCraft JA: only a list that takes drags (`draggable`) reports one.
+            CollectionEvent::Reorder(EditEvent::Set { after, .. } | EditEvent::Commit { after, .. }) => {
+                result.bookmark = dropped(&rows, after).or(result.bookmark.take());
             }
             _ => {}
         }
