@@ -7,6 +7,8 @@ use crate::{LeftPanel, PdfCraftApp, RightPanel};
 
 pub(super) mod all_tools_ui;
 mod attachments;
+pub(crate) mod bookmark_list;
+pub(crate) mod bookmark_moves;
 pub(crate) mod bookmarks;
 pub(super) mod comments_panel;
 mod edit;
@@ -20,6 +22,7 @@ pub(super) mod search_ui;
 pub mod side_panels;
 mod tools;
 
+pub use bookmark_moves::BookmarkMove;
 pub use bookmarks::BmAction;
 pub use tools::left_panel;
 

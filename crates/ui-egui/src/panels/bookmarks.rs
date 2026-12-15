@@ -1,3 +1,4 @@
+use super::bookmark_moves::{BookmarkMove, can_move};
 use super::right::PanelResult;
 use super::{Nav, PdfCraftApp};
 use craft::behavior::IconId;
@@ -6,12 +7,14 @@ use craft::keymap::CommandRef;
 use craft::ui::buttons::IconButton;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{
-    ActivateOn, Bind, CollectionEvent, ListDrag, Props, ReorderMove, ReorderRule, SelectMode, Show, ShowCollection, ShowContainer, request_rename,
+    ActivateOn, Bind, CollectionEvent, ListDrag, Props, Rename, ReorderMove, ReorderRule, SelectMode, Show, ShowCollection, ShowContainer,
+    request_rename,
 };
 use craft::ui::list::{HueTarget, List, ListRow, OpenSet};
 use craft::ui::menu::{Menu, MenuItem, PanelRow};
 use craft::ui::notices::Notice;
 use craft::ui::primitives::IconSpec;
+use craft::ui::runtime::focus::FocusRequest;
 use craft::ui::style::DataColor;
 use craft::ui::text::TextField;
 use pdfcraft_render::OutlineItem;
@@ -28,20 +31,10 @@ pub enum BmAction {
     SetStyle(Vec<usize>, Option<bool>, Option<bool>),
     /// Colour the title; black is the default.
     SetColor(Vec<usize>, [f64; 3]),
-    Delete(Vec<usize>),
-    MoveUp(Vec<usize>),
-    MoveDown(Vec<usize>),
-    /// Make it the last child of the bookmark above it.
-    Indent(Vec<usize>),
-    /// Move it out to follow its parent.
-    Outdent(Vec<usize>),
-    /// PdfCraft JA: a drag in the list. `from` goes to child `index` of `to_parent`, as `Edit::MoveBookmark` takes them:
-    /// the parent's path as it is now, the place counted without the moved bookmark.
-    Move {
-        from: Vec<usize>,
-        to_parent: Vec<usize>,
-        index: usize,
-    },
+    /// PdfCraft JA: one or several, as the menu on the chosen bookmarks acts on all of them.
+    Delete(Vec<Vec<usize>>),
+    /// PdfCraft JA: move one or several up, down, in or out, or where a drag in the list drops them.
+    Move(Vec<Vec<usize>>, BookmarkMove),
     /// Copy the bookmark and everything under it to the bookmark clipboard.
     Copy(Vec<usize>),
     /// Copy it, then delete it (one undo step: only the delete changes the document).
@@ -58,16 +51,11 @@ pub enum BmAction {
 }
 
 /// Outline nesting the panel lists; the engine bounds what it reads, this bounds what the panel walks.
-const MAX_DEPTH: usize = 256;
+pub(super) const MAX_DEPTH: usize = 256;
 
-/// The id of a document's bookmark list, so a new bookmark's rename can be requested from outside the panel.
-pub(crate) fn list_id(doc: pdfcraft_engine::DocId) -> egui::Id {
-    egui::Id::unique(("bookmark-list", doc.0))
-}
-
-/// Asks the bookmark list of `doc` to open the rename editor on the bookmark at `path`.
-pub(crate) fn start_rename(ctx: &egui::Context, doc: pdfcraft_engine::DocId, path: &[usize]) {
-    request_rename(ctx, list_id(doc), &path.to_vec());
+/// Asks the bookmark list of `view` to open the rename editor on the bookmark at `path`.
+pub(crate) fn start_rename(ctx: &egui::Context, view: &crate::DocView, path: &[usize]) {
+    request_rename(ctx, view.bookmark_list.id(view.id), &path.to_vec());
 }
 
 /// The Bookmark options menu rows.
@@ -146,7 +134,7 @@ fn title_style(item: &OutlineItem, depth: usize) -> (bool, bool, Option<DataColo
     (item.bold || depth == 0, item.italic, color)
 }
 
-fn item_at<'a>(outline: &'a [OutlineItem], path: &[usize]) -> Option<&'a OutlineItem> {
+pub(super) fn item_at<'a>(outline: &'a [OutlineItem], path: &[usize]) -> Option<&'a OutlineItem> {
     let (&first, rest) = path.split_first()?;
     let mut item = outline.get(first)?;
     for &i in rest {
@@ -155,77 +143,73 @@ fn item_at<'a>(outline: &'a [OutlineItem], path: &[usize]) -> Option<&'a Outline
     Some(item)
 }
 
-/// PdfCraft JA: where a drag of a bookmark lands, as `Edit::MoveBookmark` takes it: the parent's path as it is now, and
-/// the place among the parent's children counted without the moved bookmark. `rows` is the list's display order;
-/// `ReorderMove::to` counts the rows that remain once the moved one is taken out, and the bookmarks before it that are
-/// the parent's own children are the ones the moved bookmark follows. `None` for a drop that moves nothing: into the
-/// bookmark itself, or to where it already is.
+/// PdfCraft JA: where a drag of bookmarks lands, as `BookmarkMove::To` takes it: the parent's path as it is now, and the
+/// place among the parent's children counted without the moved bookmarks. `rows` is the list's display order;
+/// `ReorderMove::to` counts the rows that remain once the moved ones are taken out, and the bookmarks before it that are
+/// the parent's own children are the ones the moved bookmarks follow. `None` for a drop that moves nothing: into a moved
+/// bookmark itself, or of one bookmark to where it already is.
 fn landing<'a>(rows: impl Iterator<Item = &'a Vec<usize>>, mv: &ReorderMove<Vec<usize>>) -> Option<(Vec<usize>, usize)> {
-    let from = &mv.key;
     let to_parent = mv.parent.clone().unwrap_or_default();
-    let (&place, held) = from.split_last()?;
-    if to_parent.starts_with(from) {
+    if mv.keys.iter().any(|key| to_parent.starts_with(key)) {
         return None;
     }
     let child = |row: &&Vec<usize>| row.len() == to_parent.len() + 1 && row.starts_with(&to_parent);
-    let index = rows.filter(|row| *row != from).take(mv.to).filter(child).count();
-    (held != to_parent.as_slice() || index != place).then_some((to_parent, index))
+    let index = rows.filter(|row| !mv.keys.contains(row)).take(mv.to).filter(child).count();
+    let there = matches!(mv.keys.as_slice(), [only] if only.split_last() == Some((&index, to_parent.as_slice())));
+    (!there).then_some((to_parent, index))
 }
 
 /// PdfCraft JA: the action a drag in the list makes; `None` when it moves nothing.
 fn dropped(rows: &Rows<'_>, mv: ReorderMove<Vec<usize>>) -> Option<BmAction> {
-    let (to_parent, index) = landing(rows.0.iter().map(|row| &row.path), &mv)?;
-    Some(BmAction::Move { from: mv.key, to_parent, index })
+    let (parent, index) = landing(rows.0.iter().map(|row| &row.path), &mv)?;
+    Some(BmAction::Move(mv.keys, BookmarkMove::To { parent, index }))
 }
 
-/// PdfCraft JA: the path `to_parent` has once the bookmark at `from` is out of its old place: a later sibling of
-/// `from`, on the way to the parent, moves up by one (as `pdfcraft_organize::move_bookmark` counts).
-fn parent_after_removal(from: &[usize], to_parent: &[usize]) -> Vec<usize> {
-    let mut parent = to_parent.to_vec();
-    let Some(depth) = from.len().checked_sub(1) else { return parent };
-    if parent.len() > depth && parent[..depth] == from[..depth] && parent[depth] > from[depth] {
-        parent[depth] -= 1;
-    }
-    parent
+/// PdfCraft JA: the new title a rename in the list ends with; `None` while it runs and when the title stays.
+fn retitled(outline: &[OutlineItem], edit: &EditEvent<Rename<Vec<usize>>>) -> Option<BmAction> {
+    let rename = edit.value().filter(|_| matches!(edit.phase(), Some(GesturePhase::Commit) | None))?;
+    let title = rename.name.trim();
+    let held = item_at(outline, &rename.key)?;
+    (!title.is_empty() && held.title != title).then(|| BmAction::Rename(rename.key.clone(), title.to_owned()))
 }
 
-/// PdfCraft JA: the path a bookmark at `path` has after the one at `from` moved to child `at` of `parent`, the parent's
-/// path being the one it has without the moved bookmark ([`parent_after_removal`]). The moved bookmark takes what is
-/// under it along; its old later siblings move up by one, and its new later siblings down by one.
-fn moved_path(path: &[usize], from: &[usize], parent: &[usize], at: usize) -> Vec<usize> {
-    if let Some(rest) = path.strip_prefix(from) {
-        return parent.iter().copied().chain([at]).chain(rest.iter().copied()).collect();
+/// Where a bookmark goes.
+fn destination(item: &OutlineItem) -> Option<Nav> {
+    match (item.page, &item.action) {
+        (Some(p), _) => Some(Nav::Dest(p, item.view)),
+        // A web address, another PDF or a layer change, as a link runs it.
+        (None, Some(action)) => Some(Nav::Action(action.clone())),
+        (None, None) => None,
     }
-    let mut moved = parent_after_removal(from, path);
-    if moved.len() > parent.len() && moved.starts_with(parent) && moved[parent.len()] >= at {
-        moved[parent.len()] += 1;
-    }
-    moved
 }
 
-/// PdfCraft JA: the bookmarks with others under them, each at the path it has after the bookmark at `from` moved to
-/// child `index` of `to_parent` (as [`BmAction::Move`] names them), and whether it is open: the open state is kept by
-/// path, and a move changes the paths around it. The bookmark moved into is open, so the moved one shows.
-pub(crate) fn open_after_move(
-    outline: &[OutlineItem],
-    open: &OpenSet<Vec<usize>>,
-    from: &[usize],
-    to_parent: &[usize],
-    index: usize,
-) -> Vec<(Vec<usize>, bool)> {
-    let mut all = Vec::new();
-    groups(outline, &mut Vec::new(), &mut all);
-    let children = if to_parent.is_empty() { outline.len() } else { item_at(outline, to_parent).map_or(0, |parent| parent.children.len()) };
-    let same_parent = from.split_last().is_some_and(|(_, held)| held == to_parent);
-    let at = index.min(children.saturating_sub(usize::from(same_parent)));
-    let parent = parent_after_removal(from, to_parent);
-    let mut after: Vec<(Vec<usize>, bool)> = all.iter().map(|path| (moved_path(path, from, &parent, at), open.is_open(path))).collect();
-    if !parent.is_empty() {
-        after.retain(|(path, _)| *path != parent);
-        after.push((parent, true));
-    }
-    after
+/// PdfCraft JA: what the menu on the bookmark at `path` acts on: all the chosen ones when it is one of them.
+fn acted_on(chosen: &Selection<Vec<usize>>, path: &[usize]) -> Vec<Vec<usize>> {
+    if chosen.items.iter().any(|item| item == path) { chosen.items.clone() } else { vec![path.to_vec()] }
 }
+
+/// PdfCraft JA: the menu items that move `chosen`, each enabled when it would move one of them.
+fn move_items(ui: &mut egui::Ui, outline: &[OutlineItem], chosen: &[Vec<usize>]) -> Option<BmAction> {
+    let mut picked = None;
+    for (label, by) in [
+        (tl!("Move up"), BookmarkMove::Up),
+        (tl!("Move down"), BookmarkMove::Down),
+        (tl!("Indent"), BookmarkMove::Indent),
+        (tl!("Outdent"), BookmarkMove::Outdent),
+    ] {
+        if MenuItem::new(label).enabled(can_move(outline, chosen, &by)).show(ui).ran {
+            picked = Some(BmAction::Move(chosen.to_vec(), by));
+        }
+    }
+    picked
+}
+
+/// PdfCraft JA: the menu on several chosen bookmarks.
+fn several_menu(ui: &mut egui::Ui, outline: &[OutlineItem], chosen: &[Vec<usize>]) -> Option<BmAction> {
+    let moved = move_items(ui, outline, chosen);
+    if MenuItem::new(tl!("Delete")).show(ui).ran { Some(BmAction::Delete(chosen.to_vec())) } else { moved }
+}
+
 
 fn groups(items: &[OutlineItem], path: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
     if path.len() >= MAX_DEPTH {
@@ -342,18 +326,22 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
 
     // While searching every group lists open without writing the outline's open state, so the filter sees every
     // bookmark.
+    let (list_id, (reveal, refocus)) = (view.bookmark_list.id(id), view.bookmark_list.arrive());
     let open_set = &view.bookmarks_open;
     let open = |path: &[usize]| searching || open_set.is_open(&path.to_vec());
     let mut rows = Vec::new();
     Rows::collect(outline, &mut Vec::new(), &open, &mut rows);
-    let list_id = list_id(id);
+    // PdfCraft JA: the choice is kept between passes, and Ctrl+click and Shift+click take several. The rows are in the
+    // order of their paths.
+    let listed = |path: &Vec<usize>| rows.binary_search_by(|row: &Row<'_>| row.path.cmp(path)).is_ok();
+    let mut held = view.bookmark_list.chosen(outline, listed, searching);
+    let before = held.clone();
     let rows = Rows(rows).taking_drops(ui.ctx(), list_id);
-    let mut held = Selection::<Vec<usize>>::default();
     let row_key = |key: &Vec<usize>| item_at(outline, key).map(|i| vec![i.title.clone().into()]).unwrap_or_default();
     let mut list = List::<Vec<usize>>::new(tl!("Bookmarks"))
         .id(list_id)
         .tree(true)
-        .select(SelectMode::Single)
+        .select(if searching { SelectMode::Single } else { SelectMode::Multi })
         .activate(ActivateOn::Click)
         .rename(editable)
         .selection(Bind::bound(&mut held))
@@ -364,10 +352,20 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
     if draggable {
         list = list.reorder(ReorderRule::new().into_groups().keys(ReorderKeys::AltArrows));
     }
+    if let Some(path) = reveal {
+        list = list.reveal(path);
+    }
+    if refocus {
+        list = list.request_focus(FocusRequest::Take);
+    }
     let list = list.filter(&query, row_key);
 
+    let mut named = None;
     let out = list.show_items(ui, &rows, &mut |path, icx| {
         let Some(item) = item_at(outline, path) else { return ListRow::new("") };
+        if icx.row.renaming {
+            named = Some(path.clone());
+        }
         let depth = path.len().saturating_sub(1);
         let (strong, italic, color) = title_style(item, depth);
         let mut r = ListRow::new(item.title.clone()).state(icx.row.clone()).depth(depth).strong(strong).italic(italic);
@@ -387,30 +385,15 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
     let mut target: Option<Vec<usize>> = ui.data(|d| d.get_temp::<Option<Vec<usize>>>(menu_id)).flatten();
     for event in out.events {
         match event {
-            CollectionEvent::Activate(path) => {
-                if let Some(item) = item_at(outline, &path) {
-                    result.nav = match (item.page, &item.action) {
-                        (Some(p), _) => Some(Nav::Dest(p, item.view)),
-                        // A web address, another PDF or a layer change, as a link runs it.
-                        (None, Some(action)) => Some(Nav::Action(action.clone())),
-                        (None, None) => None,
-                    };
-                }
-            }
+            // PdfCraft JA: a click that chooses several goes nowhere.
+            CollectionEvent::Activate(_) if out.activation_clicks > 0 && ui.input(|i| i.modifiers.command || i.modifiers.shift) => {}
+            CollectionEvent::Activate(path) => result.nav = item_at(outline, &path).and_then(destination).or(result.nav.take()),
             CollectionEvent::Open(change) if !searching => {
                 let mut all = Vec::new();
                 groups(outline, &mut Vec::new(), &mut all);
                 view.bookmarks_open.apply(&change.key, change.open, change.all, all.iter());
             }
-            CollectionEvent::Rename(edit) => {
-                let ended = matches!(edit.phase(), Some(GesturePhase::Commit) | None);
-                if let (true, Some(rename)) = (ended, edit.value()) {
-                    let title = rename.name.trim();
-                    if !title.is_empty() && item_at(outline, &rename.key).is_some_and(|i| i.title != title) {
-                        result.bookmark = Some(BmAction::Rename(rename.key.clone(), title.to_owned()));
-                    }
-                }
-            }
+            CollectionEvent::Rename(edit) => result.bookmark = retitled(outline, &edit).or(result.bookmark.take()),
             CollectionEvent::ContextMenu(request) if editable => target = Some(request.key),
             // PdfCraft JA: only a list that takes drags (`draggable`) reports one.
             CollectionEvent::Reorder(EditEvent::Set { after, .. } | EditEvent::Commit { after, .. }) => {
@@ -422,12 +405,13 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
 
     if let Some(path) = target.clone() {
         let menu = Menu::context(tl!("Bookmark"), &out.response).show(ui, |ui, _| {
+            let chosen = acted_on(&held, &path);
+            if chosen.len() > 1 {
+                result.bookmark = several_menu(ui, outline, &chosen).or(result.bookmark.take());
+                return;
+            }
             let depth = path.len().saturating_sub(1);
             let i = path.last().copied().unwrap_or(0);
-            let siblings = match path.split_last() {
-                Some((_, parent)) if !parent.is_empty() => item_at(outline, parent).map_or(0, |p| p.children.len()),
-                _ => outline.len(),
-            };
             // Held apart from `result` so the style and colour submenus can set the choice too.
             let picked = std::cell::Cell::new(None);
             let pick = |ui: &mut egui::Ui, label: &'static str, enabled: bool, action: BmAction| {
@@ -466,15 +450,14 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
                     picked.set(styled);
                 }
             }
-            pick(ui, tl!("Move up"), i > 0, BmAction::MoveUp(path.clone()));
-            pick(ui, tl!("Move down"), i + 1 < siblings, BmAction::MoveDown(path.clone()));
-            pick(ui, tl!("Indent"), i > 0, BmAction::Indent(path.clone()));
-            pick(ui, tl!("Outdent"), depth > 0, BmAction::Outdent(path.clone()));
+            if let Some(moved) = move_items(ui, outline, &chosen) {
+                picked.set(Some(moved));
+            }
             pick(ui, tl!("Cut"), true, BmAction::Cut(path.clone()));
             pick(ui, tl!("Copy"), true, BmAction::Copy(path.clone()));
             let parent = path.get(..depth).unwrap_or_default().to_vec();
             pick(ui, tl!("Paste"), can_paste, BmAction::Paste { parent, index: i.saturating_add(1) });
-            pick(ui, tl!("Delete"), true, BmAction::Delete(path.clone()));
+            pick(ui, tl!("Delete"), true, BmAction::Delete(chosen));
             if let Some(action) = picked.take() {
                 result.bookmark = Some(action);
             }
@@ -485,7 +468,10 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
     }
     // PLAN: the open menu's target is egui temp data; the panel's component memory would hold it (as `history.rs`
     // does) once pdf-chrome-w13 passes the body its `BodyCx`.
+    let menu_open = target.is_some();
     ui.data_mut(|d| d.insert_temp(menu_id, target));
+    view.bookmark_list.chose(outline, &before, held);
+    view.bookmark_list.close_left_name_field(ui.ctx(), id, named, (&out.shown, out.response.rect), menu_open);
 
     if info.outline_more {
         Notice::new(
@@ -531,23 +517,18 @@ mod tests {
         assert_eq!(drop_of(&[1], 2, Some(&[1])), None);
     }
 
-    /// PdfCraft JA: after a move every bookmark is found at its new path, so the groups keep their open state.
+    /// PdfCraft JA: several bookmarks dropped together count the rows, and the parent's children, without all of them.
     #[test]
-    fn a_move_renumbers_the_paths_around_it() {
-        // `a` (0) becomes the last child of `G` (1), which is then the first bookmark.
-        let parent = parent_after_removal(&[0], &[1]);
-        assert_eq!(parent, [0]);
-        assert_eq!(moved_path(&[0], &[0], &parent, 2), [0, 2], "the moved bookmark");
-        assert_eq!(moved_path(&[1], &[0], &parent, 2), [0], "its new parent moved up");
-        assert_eq!(moved_path(&[1, 1], &[0], &parent, 2), [0, 1]);
-        assert_eq!(moved_path(&[3], &[0], &parent, 2), [2]);
-        // `G` (1), with what is under it, goes to the end: `e` and `H` move up.
-        let top = parent_after_removal(&[1], &[]);
-        assert_eq!(moved_path(&[1, 1], &[1], &top, 3), [3, 1], "its child goes along");
-        assert_eq!(moved_path(&[2], &[1], &top, 3), [1]);
-        assert_eq!(moved_path(&[3], &[1], &top, 3), [2]);
-        // `H` (3) goes to the top: everything else moves down.
-        assert_eq!(moved_path(&[1, 0], &[3], &top, 0), [2, 0]);
-        assert_eq!(moved_path(&[0], &[3], &top, 0), [1]);
+    fn several_bookmarks_dropped_land_among_the_others() {
+        let drop_all = |keys: &[&[usize]], to, parent: Option<&[usize]>| {
+            let keys: Vec<_> = keys.iter().map(|key| key.to_vec()).collect();
+            landing(rows().iter(), &ReorderMove::new(keys[0].clone(), keys, to, false).in_group(parent.map(<[usize]>::to_vec)))
+        };
+        // `a` and `e` below `d`, as the last children of `G`.
+        assert_eq!(drop_all(&[&[0], &[2]], 3, Some(&[1])), Some((vec![1], 2)));
+        // `c` and `H` between `a` and `G`.
+        assert_eq!(drop_all(&[&[1, 0], &[3]], 1, None), Some((vec![], 1)));
+        // Not into one of them.
+        assert_eq!(drop_all(&[&[0], &[1]], 1, Some(&[1])), None);
     }
 }

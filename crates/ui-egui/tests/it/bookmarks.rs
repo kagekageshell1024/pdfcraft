@@ -155,6 +155,106 @@ fn dragging_a_bookmark_onto_one_without_children_nests_it() {
     h.get_by_label("Results");
 }
 
+/// The titles with their depths, in order.
+fn shape(h: &Harness<'static, PdfCraftApp>) -> Vec<(String, usize)> {
+    outline(h).into_iter().map(|(title, _, depth)| (title, depth)).collect()
+}
+
+fn shaped<const N: usize>(rows: [(&str, usize); N]) -> Vec<(String, usize)> {
+    rows.into_iter().map(|(title, depth)| (title.to_owned(), depth)).collect()
+}
+
+/// A click on the bookmark `label` with `modifiers` held, as a platform reports it.
+fn click_with(h: &mut Harness<'static, PdfCraftApp>, label: &str, modifiers: Modifiers) {
+    let at = h.get_by_label(label).rect().center();
+    h.event(egui::Event::ModifiersChanged(modifiers));
+    h.hover_at(at);
+    h.run_steps(1);
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers });
+        h.run_steps(1);
+    }
+    h.event(egui::Event::ModifiersChanged(Modifiers::NONE));
+    h.run_steps(2);
+}
+
+/// PdfCraft JA: the menu on one of several chosen bookmarks moves them all, as one undo step, and they stay chosen.
+#[test]
+fn several_chosen_bookmarks_indent_and_outdent_together() {
+    let mut h = harness();
+    for title in ["Intro", "Methods", "Results", "Notes"] {
+        add(&mut h, title);
+    }
+    let flat = shaped([("Intro", 0), ("Methods", 0), ("Results", 0), ("Notes", 0)]);
+    click_with(&mut h, "Methods", Modifiers::NONE);
+    click_with(&mut h, "Notes", Modifiers::COMMAND);
+    menu(&mut h, "Notes", "Indent");
+    assert_eq!(shape(&h), shaped([("Intro", 0), ("Methods", 1), ("Results", 0), ("Notes", 1)]), "each goes into the one above it");
+    menu(&mut h, "Notes", "Outdent");
+    assert_eq!(shape(&h), flat, "both are still chosen");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(3);
+    assert_eq!(shape(&h), shaped([("Intro", 0), ("Methods", 1), ("Results", 0), ("Notes", 1)]), "one undo step");
+}
+
+/// PdfCraft JA: dragging one of several chosen bookmarks takes them all along, in their order.
+#[test]
+fn dragging_one_of_several_chosen_bookmarks_moves_them_all() {
+    let mut h = harness();
+    for title in ["Intro", "Methods", "Results", "Notes"] {
+        add(&mut h, title);
+    }
+    click_with(&mut h, "Methods", Modifiers::NONE);
+    click_with(&mut h, "Notes", Modifiers::SHIFT);
+    let (from, onto) = (h.get_by_label("Results").rect(), h.get_by_label("Intro").rect());
+    drag(&mut h, from.center(), onto.center());
+    assert_eq!(shape(&h), shaped([("Intro", 0), ("Methods", 1), ("Results", 1), ("Notes", 1)]));
+}
+
+/// PdfCraft JA: Alt with an arrow key moves the same bookmark again at the second press.
+#[test]
+fn alt_and_an_arrow_key_keep_moving_the_same_bookmark() {
+    let mut h = harness();
+    for title in ["Intro", "Methods", "Results"] {
+        add(&mut h, title);
+    }
+    click_with(&mut h, "Results", Modifiers::NONE);
+    for _ in 0..2 {
+        h.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+        h.run_steps(3);
+    }
+    assert_eq!(shape(&h), shaped([("Results", 0), ("Intro", 0), ("Methods", 0)]));
+}
+
+/// PdfCraft JA: a click elsewhere closes the name field, also when nothing was typed, and still does what it does.
+#[test]
+fn leaving_the_name_field_closes_it() {
+    let mut h = harness();
+    add(&mut h, "Intro");
+    h.set_option("page", "3").unwrap();
+    h.run_steps(3);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::B);
+    h.run_steps(3);
+    field(&h, "Untitled");
+    click_with(&mut h, "Intro", Modifiers::NONE);
+    h.run_steps(6);
+    assert!(h.query_all_by_value("Untitled").next().is_none(), "the field is closed");
+    h.get_by_label("Untitled");
+    assert_eq!(h.state().views[0].current(), 0, "the click went to the bookmark");
+
+    // A name typed and left is kept.
+    menu(&mut h, "Untitled", "Rename");
+    field(&h, "Untitled");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.run_steps(1);
+    field(&h, "Untitled").type_text("Results");
+    h.run_steps(1);
+    click_with(&mut h, "Intro", Modifiers::NONE);
+    h.run_steps(6);
+    assert_eq!(shape(&h), shaped([("Intro", 0), ("Results", 0)]));
+    assert!(h.query_all_by_value("Results").next().is_none(), "the field is closed");
+}
+
 #[test]
 fn number_pages_dialog_labels_the_selected_pages() {
     let mut h = harness();

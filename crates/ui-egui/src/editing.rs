@@ -1339,16 +1339,7 @@ impl PdfCraftApp {
         use crate::panels::BmAction as A;
         let Some((i, id)) = self.active_ids() else { return };
         let current = self.views[i].current();
-        let parent_of = |p: &[usize]| p[..p.len() - 1].to_vec();
-        let refresh_open = matches!(action, A::FromStructure | A::Indent(_));
-        let indent_parent = match &action {
-            A::Indent(path) if !path.is_empty() => {
-                let mut to_parent = parent_of(path);
-                to_parent.push(path[path.len() - 1].saturating_sub(1));
-                Some(to_parent)
-            }
-            _ => None,
-        };
+        let refresh_open = matches!(action, A::FromStructure);
         let edit = match action {
             A::New => {
                 let n = self.session.get(id).map_or(0, |d| d.info.outline.len());
@@ -1365,50 +1356,47 @@ impl PdfCraftApp {
                     .unwrap_or_else(|| "Untitled".into());
                 self.apply_edit(ctx, Edit::AddBookmark { parent: vec![], index: n, title, page, left, top });
                 // Like Acrobat: the new bookmark starts in rename mode.
-                crate::panels::bookmarks::start_rename(ctx, id, &[n]);
+                if let (Some(doc), Some(view)) = (self.session.get(id), self.views.get_mut(i)) {
+                    view.bookmark_list.choose_one(&doc.info.outline, vec![n]);
+                    crate::panels::bookmarks::start_rename(ctx, view, &[n]);
+                }
                 self.set_right(Some(crate::RightPanel::Bookmarks));
                 return;
             }
             A::StartRename(path) => {
-                crate::panels::bookmarks::start_rename(ctx, id, &path);
+                crate::panels::bookmarks::start_rename(ctx, &self.views[i], &path);
                 return;
             }
-            A::Rename(path, title) => Edit::RenameBookmark { path, title },
+            A::Rename(path, title) => {
+                if self.apply_edit(ctx, Edit::RenameBookmark { path: path.clone(), title: title.clone() })
+                    && let Some(view) = self.views.get_mut(i)
+                {
+                    view.bookmark_list.renamed(&path, &title);
+                }
+                return;
+            }
             A::SetToCurrentPage(path) => Edit::SetBookmarkPage { path, page: current },
             A::SetStyle(path, bold, italic) => Edit::SetBookmarkStyle { path, bold, italic },
             A::SetColor(path, color) => Edit::SetBookmarkColor { path, color: Some(color) },
-            A::Delete(path) => Edit::DeleteBookmark { path },
-            A::MoveUp(path) => {
-                let at = path[path.len() - 1].saturating_sub(1);
-                Edit::MoveBookmark { to_parent: parent_of(&path), from: path, index: at }
-            }
-            A::MoveDown(path) => {
-                let at = path[path.len() - 1] + 1;
-                Edit::MoveBookmark { to_parent: parent_of(&path), from: path, index: at }
-            }
-            A::Indent(path) => {
-                let mut to_parent = parent_of(&path);
-                to_parent.push(path[path.len() - 1].saturating_sub(1));
-                Edit::MoveBookmark { from: path, to_parent, index: usize::MAX }
-            }
-            A::Outdent(path) => {
-                let parent = parent_of(&path);
-                let grand = parent_of(&parent);
-                let at = parent[parent.len() - 1] + 1;
-                Edit::MoveBookmark { from: path, to_parent: grand, index: at }
-            }
-            // PdfCraft JA: a drag in the list. The bookmarks around it keep their open state at their new paths.
-            A::Move { from, to_parent, index } => {
-                let open = self
-                    .session
-                    .get(id)
-                    .map(|d| crate::panels::bookmarks::open_after_move(&d.info.outline, &self.views[i].bookmarks_open, &from, &to_parent, index));
-                if self.apply_edit(ctx, Edit::MoveBookmark { from, to_parent, index })
-                    && let (Some(open), Some(view)) = (open, self.views.get_mut(i))
+            A::Delete(paths) => match crate::panels::bookmark_moves::deleted(&paths) {
+                Some(edit) => edit,
+                None => return,
+            },
+            // PdfCraft JA: the menu, a drag or Alt with an arrow key, on one or several. The bookmarks around them keep
+            // their open state at their new paths, and the moved ones stay chosen.
+            A::Move(paths, by) => {
+                let moved = self.session.get(id).and_then(|d| {
+                    let open = &self.views.get(i)?.bookmarks_open;
+                    crate::panels::bookmark_moves::moved(&d.info.outline, open, &paths, &by)
+                });
+                let Some(moved) = moved else { return };
+                if self.apply_edit(ctx, moved.edit)
+                    && let (Some(doc), Some(view)) = (self.session.get(id), self.views.get_mut(i))
                 {
-                    for (path, is_open) in open {
-                        view.bookmarks_open.set(&path, is_open);
+                    for (path, open) in &moved.open {
+                        view.bookmarks_open.set(path, *open);
                     }
+                    view.bookmark_list.follow(&doc.info.outline, &paths, moved.paths);
                 }
                 return;
             }
@@ -1439,14 +1427,11 @@ impl PdfCraftApp {
                 return;
             }
         };
-        if self.apply_edit(ctx, edit) && refresh_open {
-            if let Some(parent) = indent_parent {
-                if let Some(view) = self.views.get_mut(i) {
-                    view.bookmarks_open.set(&parent, true);
-                }
-            } else if let (Some(doc), Some(view)) = (self.session.get(id), self.views.get_mut(i)) {
-                view.bookmarks_open = crate::panels::bookmarks::opened_as_filed(&doc.info.outline);
-            }
+        if self.apply_edit(ctx, edit)
+            && refresh_open
+            && let (Some(doc), Some(view)) = (self.session.get(id), self.views.get_mut(i))
+        {
+            view.bookmarks_open = crate::panels::bookmarks::opened_as_filed(&doc.info.outline);
         }
     }
 }

@@ -275,6 +275,8 @@ pub struct DocView {
     grid_reveal: Option<usize>,
     /// The bookmarks open in the Bookmarks panel, by their path in the outline.
     pub(crate) bookmarks_open: OpenSet<Vec<usize>>,
+    /// PdfCraft JA: the chosen bookmarks and the list's state in that panel.
+    pub(crate) bookmark_list: crate::panels::bookmark_list::BookmarkList,
     /// How many Apply redactions steps are in effect in this view. While it is above 0, Save
     /// proposes the name with `_Redacted` ([`pdfcraft_engine::redacted_file_name`]), and while it is
     /// above `redactions_downloaded`, Save asks where.
@@ -659,6 +661,7 @@ impl DocView {
             panel_zoom_followed: 1.0,
             grid_reveal: None,
             bookmarks_open: crate::panels::bookmarks::opened_as_filed(&info.outline),
+            bookmark_list: Default::default(),
             redactions_applied: 0,
             redactions_undone_after_save: 0,
             saved_redactions_cut_off: false,
