@@ -1,10 +1,13 @@
 # PdfCraft app icon
 
 > **PdfCraft JA (this fork):** `pdfcraft.ico` and the `hicolor/*/apps/ai.storyteller.pdfcraft.png`
-> files are this icon with the red field recoloured blue (#1840A0) and a blue "JA" badge with a
-> white ring in the lower right, made from the 512 px PNG so the fork is told apart from PdfCraft.
-> Licensed like the original (MIT OR Apache-2.0, `LICENSE.txt`). The SVG, `.icns`, the 1024 px PNG
-> and the Nightly icons are unchanged.
+> files are the fork's own icon, so the fork is told apart from PdfCraft: a blue lion's head on the
+> letter P, on a white rounded tile with a "JA" ribbon. Its master is `pdfcraft-ja-1024.png`, a
+> picture the fork owner made with an image-generating AI and gave to the fork (2026-12-15), licensed
+> like the repository (MIT OR Apache-2.0, `LICENSE.txt`). `make-ja-icons.py` (needs Pillow) renders
+> the files from it: the ground and shadow around the tile become transparent, and the sizes up to
+> 24 px show the letter larger. The SVG, `.icns`, the 1024 px PNG and the Nightly icons are PdfCraft's
+> and unchanged; the text below describes those.
 
 <img src="pdfcraft-small.svg" alt="PdfCraft app icon: an engraved lion's head on red" width="128">
 

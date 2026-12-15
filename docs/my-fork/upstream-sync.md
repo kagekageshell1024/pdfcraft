@@ -77,6 +77,9 @@
     `tools/comments/tool.rs` の `leaves`、`tools/measure_ui.rs`）
   - しおりをドラッグで移動する（`panels/bookmarks.rs` の `landing`・`open_after_move`、`editing.rs` の `A::Move`）
 - アプリ名「PdfCraft JA」、exe 名 `pdfcraftJA.exe`（`.github/workflows/my-windows-build.yml`）
+- アプリのアイコン（`assets/app-icon/pdfcraft.ico` と `hicolor/` の PNG）。元の絵は `assets/app-icon/pdfcraft-ja-1024.png` で、
+  `assets/app-icon/make-ja-icons.py` で作り直せます。本家がアイコンを変えたら、この2種類は本家のものを取り込まず、
+  `ATTRIBUTION.toml`・`ATTRIBUTION.md`・`LICENSES.toml` の記録もこのフォークのものを残します
 - ArtCraft のロゴ・名前・コミュニティへのリンクを外したこと（改変版では外す決まりです。`docs/brand/LICENSE-brand.txt`）
   - タイトルバーの Discord ボタン（`crates/ui-egui/src/chrome.rs`）
   - ヘルプメニューと「バージョン情報」の Discord・PdfCraft の Web ページ・ArtCraft の Web サイトへのリンク

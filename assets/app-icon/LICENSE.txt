@@ -10,3 +10,7 @@ PdfCraft (no third-party material). Licensed like the rest of PdfCraft, under ei
 at your option.
 
 Regenerate the derived files with packaging/icons.sh.
+
+PdfCraft JA (this fork): pdfcraft.ico and hicolor/*/apps/*.png are not that artwork. They are
+rendered by make-ja-icons.py from pdfcraft-ja-1024.png, a picture the fork owner made with an
+image-generating AI for the fork (no third-party material), under the same licence.
