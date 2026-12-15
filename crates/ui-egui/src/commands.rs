@@ -303,6 +303,12 @@ impl PdfCraftApp {
                     self.select_tool(ctx, g.id);
                 }
             }
+            // PdfCraft JA: the find bar's Previous and Next buttons and their keys (F3, Ctrl+G) fire these.
+            "find.next" | "find.previous" => {
+                if let Some(view) = active.and_then(|i| self.views.get_mut(i)) {
+                    view.find_step(id == "find.next");
+                }
+            }
             _ => return false,
         }
         true

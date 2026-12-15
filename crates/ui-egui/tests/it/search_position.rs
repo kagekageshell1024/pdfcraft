@@ -375,3 +375,19 @@ fn a_scroll_by_hand_after_a_step_lets_the_match_go() {
         v.viewport_rect().center()
     );
 }
+
+/// PdfCraft JA: the find bar's Next and Previous buttons step through the matches. They fire the Find Next and Find
+/// Previous commands, which the app answers.
+#[test]
+fn the_find_bars_buttons_step_through_the_matches() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = harness();
+    let current = |h: &Harness<'static, PdfCraftApp>| h.state().views[0].find.as_ref().unwrap().matches.current();
+    let start = current(&h);
+    h.get_by_label("Find Next").click();
+    h.run_steps(4);
+    assert_ne!(current(&h), start, "Next went to another match");
+    h.get_by_label("Find Previous").click();
+    h.run_steps(4);
+    assert_eq!(current(&h), start, "Previous went back to the first one");
+}
