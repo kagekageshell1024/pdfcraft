@@ -1356,7 +1356,14 @@ impl PdfCraftApp {
                 let (page, [left, top]) =
                     self.session.get(id).and_then(|d| self.views.get(i)?.bookmark_position(&d.info)).unwrap_or((current, [None, None]));
                 let (left, top) = (left.map(f64::from), top.map(f64::from));
-                self.apply_edit(ctx, Edit::AddBookmark { parent: vec![], index: n, title: "Untitled".into(), page, left, top });
+                // PdfCraft JA: with text selected, the text is the name, unless the document refuses copying.
+                let title = self
+                    .session
+                    .get(id)
+                    .filter(|d| d.allows_copying())
+                    .and_then(|_| self.views.get(i)?.bookmark_title())
+                    .unwrap_or_else(|| "Untitled".into());
+                self.apply_edit(ctx, Edit::AddBookmark { parent: vec![], index: n, title, page, left, top });
                 // Like Acrobat: the new bookmark starts in rename mode.
                 crate::panels::bookmarks::start_rename(ctx, id, &[n]);
                 self.set_right(Some(crate::RightPanel::Bookmarks));

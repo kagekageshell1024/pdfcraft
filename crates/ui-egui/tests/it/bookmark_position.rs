@@ -68,8 +68,31 @@ fn new_bookmark(h: &mut Harness<'static, PdfCraftApp>) -> (Option<usize>, DestVi
     h.run_steps(3);
     let id = h.state().views[0].id;
     let outline = &h.state().session.get(id).unwrap().info.outline;
-    let made = outline.iter().find(|b| b.title == "Untitled").expect("the new bookmark");
+    // The last one: with text selected, the text is its name.
+    let made = outline.last().expect("the new bookmark");
     (made.page, made.view)
+}
+
+/// PdfCraft JA: the selected text names the bookmark; with none selected it is "Untitled". Either way the name is open
+/// to be typed over.
+#[test]
+fn a_bookmark_made_with_text_selected_takes_its_name_from_it() {
+    let mut h = harness(0);
+    h.state_mut().views[0].select_text(0, 4, 15);
+    h.run_steps(3);
+    new_bookmark(&mut h);
+    assert!(h.query_all_by_value("quick brown").next().is_some(), "the name is being edited");
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    let title = |h: &Harness<'static, PdfCraftApp>| {
+        let id = h.state().views[0].id;
+        h.state().session.get(id).unwrap().info.outline.last().unwrap().title.clone()
+    };
+    assert_eq!(title(&h), "quick brown");
+
+    let mut h = harness(0);
+    new_bookmark(&mut h);
+    assert_eq!(title(&h), "Untitled");
 }
 
 fn xyz(view: DestView) -> (Option<f32>, Option<f32>) {

@@ -5,8 +5,8 @@
 > letter P, on a white rounded tile with a "JA" ribbon. Its master is `pdfcraft-ja-1024.png`, a
 > picture the fork owner made with an image-generating AI and gave to the fork (2026-12-15), licensed
 > like the repository (MIT OR Apache-2.0, `LICENSE.txt`). `make-ja-icons.py` (needs Pillow) renders
-> the files from it: the ground and shadow around the tile become transparent, and the sizes up to
-> 24 px show the letter larger. The SVG, `.icns`, the 1024 px PNG and the Nightly icons are PdfCraft's
+> the files from it: squares from inside the tile with rounded corners of their own, so the icon
+> fills its whole size; the sizes up to 24 px show the letter larger. The SVG, `.icns`, the 1024 px PNG and the Nightly icons are PdfCraft's
 > and unchanged; the text below describes those.
 
 <img src="pdfcraft-small.svg" alt="PdfCraft app icon: an engraved lion's head on red" width="128">

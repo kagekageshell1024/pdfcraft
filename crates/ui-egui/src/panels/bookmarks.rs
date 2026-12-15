@@ -6,7 +6,7 @@ use craft::keymap::CommandRef;
 use craft::ui::buttons::IconButton;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{
-    ActivateOn, Bind, CollectionEvent, Props, ReorderMove, ReorderRule, SelectMode, Show, ShowCollection, ShowContainer, request_rename,
+    ActivateOn, Bind, CollectionEvent, ListDrag, Props, ReorderMove, ReorderRule, SelectMode, Show, ShowCollection, ShowContainer, request_rename,
 };
 use craft::ui::list::{HueTarget, List, ListRow, OpenSet};
 use craft::ui::menu::{Menu, MenuItem, PanelRow};
@@ -245,6 +245,8 @@ struct Row<'a> {
     path: Vec<usize>,
     item: &'a OutlineItem,
     open: bool,
+    /// PdfCraft JA: the row takes a dragged bookmark inside though it has none under it.
+    takes_drops: bool,
 }
 
 /// The outline as a tree's display order: the rows under open groups.
@@ -258,12 +260,23 @@ impl<'a> Rows<'a> {
         for (i, item) in items.iter().enumerate() {
             path.push(i);
             let shown = open(path);
-            out.push(Row { path: path.clone(), item, open: shown });
+            out.push(Row { path: path.clone(), item, open: shown, takes_drops: false });
             if shown {
                 Self::collect(&item.children, path, open, out);
             }
             path.pop();
         }
+    }
+
+    /// PdfCraft JA: while a bookmark of the list `list` is dragged, every row takes it inside over its middle: the list
+    /// offers that on the rows that have children. Only then, so that the arrow keys and a screen reader still find a
+    /// bookmark without any under it to be one.
+    fn taking_drops(mut self, ctx: &egui::Context, list: egui::Id) -> Self {
+        let dragged = craft::ui::runtime::drag::active::<ListDrag<Vec<usize>>>(ctx).is_some_and(|drag| drag.list == list);
+        for row in &mut self.0 {
+            row.takes_drops = dragged && row.path.len() < MAX_DEPTH;
+        }
+        self
     }
 }
 
@@ -278,7 +291,7 @@ impl DisplayOrder<Vec<usize>> for Rows<'_> {
         self.0.get(at).map_or(0, |r| r.path.len().saturating_sub(1))
     }
     fn has_children(&self, at: usize) -> bool {
-        self.0.get(at).is_some_and(|r| !r.item.children.is_empty())
+        self.0.get(at).is_some_and(|r| !r.item.children.is_empty() || r.takes_drops)
     }
     fn open(&self, at: usize) -> bool {
         self.0.get(at).is_some_and(|r| r.open)
@@ -333,9 +346,8 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
     let open = |path: &[usize]| searching || open_set.is_open(&path.to_vec());
     let mut rows = Vec::new();
     Rows::collect(outline, &mut Vec::new(), &open, &mut rows);
-    let rows = Rows(rows);
-
     let list_id = list_id(id);
+    let rows = Rows(rows).taking_drops(ui.ctx(), list_id);
     let mut held = Selection::<Vec<usize>>::default();
     let row_key = |key: &Vec<usize>| item_at(outline, key).map(|i| vec![i.title.clone().into()]).unwrap_or_default();
     let mut list = List::<Vec<usize>>::new(tl!("Bookmarks"))
@@ -346,7 +358,7 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
         .rename(editable)
         .selection(Bind::bound(&mut held))
         .empty(tl!("No matches."));
-    // PdfCraft JA: a bookmark is dragged to another place, also into or out of a bookmark that has others under it
+    // PdfCraft JA: a bookmark is dragged to another place, also into another bookmark or out of one
     // (Alt+Up and Alt+Down by the keyboard). Not while searching: the rows shown are then only the matches.
     let draggable = editable && !searching;
     if draggable {
@@ -511,6 +523,8 @@ mod tests {
         assert_eq!(drop_of(&[1, 1], 5, None), Some((vec![], 4)));
         // `e` onto `G`: its first child.
         assert_eq!(drop_of(&[2], 2, Some(&[1])), Some((vec![1], 0)));
+        // `e` onto `a`, which has none under it: its first child too.
+        assert_eq!(drop_of(&[2], 1, Some(&[0])), Some((vec![0], 0)));
         // `G` below its own last child, and `c` back where it is, move nothing; nor does `G` into itself.
         assert_eq!(drop_of(&[1], 3, None), None);
         assert_eq!(drop_of(&[1, 0], 2, Some(&[1])), None);

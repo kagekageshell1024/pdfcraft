@@ -141,6 +141,20 @@ fn dragging_a_bookmark_moves_it() {
     h.get_by_label("Results");
 }
 
+/// PdfCraft JA: a bookmark dropped on the middle of one that has none under it goes inside it, and still shows.
+#[test]
+fn dragging_a_bookmark_onto_one_without_children_nests_it() {
+    let mut h = harness();
+    for title in ["Intro", "Methods", "Results"] {
+        add(&mut h, title);
+    }
+    let (from, leaf) = (h.get_by_label("Results").rect(), h.get_by_label("Intro").rect());
+    drag(&mut h, from.center(), leaf.center());
+    let shape: Vec<_> = outline(&h).into_iter().map(|(title, _, depth)| (title, depth)).collect();
+    assert_eq!(shape, [("Intro".to_string(), 0), ("Results".to_string(), 1), ("Methods".to_string(), 0)]);
+    h.get_by_label("Results");
+}
+
 #[test]
 fn number_pages_dialog_labels_the_selected_pages() {
     let mut h = harness();

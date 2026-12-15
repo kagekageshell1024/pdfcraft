@@ -76,6 +76,8 @@
   - Esc でツールを解除し、進行中の処理を止める（`app/keys.rs` の `escape_puts_the_tool_down`・`escape_stops_a_job`、
     `tools/comments/tool.rs` の `leaves`、`tools/measure_ui.rs`）
   - しおりをドラッグで移動する（`panels/bookmarks.rs` の `landing`・`open_after_move`、`editing.rs` の `A::Move`）
+    - 子のないしおりの中にも落とせる（`panels/bookmarks.rs` の `taking_drops`）
+  - 文字を選んで Ctrl+B を押すと、その文字がしおりの名前になる（`canvas/bookmark_title.rs`、`editing.rs` の `A::New`）
 - アプリ名「PdfCraft JA」、exe 名 `pdfcraftJA.exe`（`.github/workflows/my-windows-build.yml`）
 - アプリのアイコン（`assets/app-icon/pdfcraft.ico` と `hicolor/` の PNG）。元の絵は `assets/app-icon/pdfcraft-ja-1024.png` で、
   `assets/app-icon/make-ja-icons.py` で作り直せます。本家がアイコンを変えたら、この2種類は本家のものを取り込まず、

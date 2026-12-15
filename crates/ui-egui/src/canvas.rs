@@ -32,6 +32,7 @@ use crate::{PdfCraftApp, QuickTool, RightPanel, comments};
 
 mod area;
 pub(crate) mod bars;
+mod bookmark_title;
 mod cache;
 pub(crate) mod crisp;
 pub(super) mod crop;
