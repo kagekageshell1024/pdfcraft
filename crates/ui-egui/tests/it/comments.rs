@@ -5557,3 +5557,20 @@ fn comment_menu_rows_follow_permissions_and_run_their_action() {
     }
     attachment_page_menu_row();
 }
+
+/// PdfCraft JA: Escape puts a comment tool down at once, also with the tools pinned. It used to wait for the next
+/// comment, and with the tools pinned the tool never went.
+#[test]
+fn escape_puts_a_comment_tool_down() {
+    for pinned in ["false", "true"] {
+        let mut h = harness(move |app| {
+            app.set_option(&egui::Context::default(), "comment-tool-pinned", pinned).unwrap();
+            app.set_option(&egui::Context::default(), "quick", "square").unwrap();
+        });
+        h.run_steps(3);
+        assert!(matches!(h.state().quick_tool, QuickTool::Comment(_)), "the Rectangle tool is in use");
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        assert_eq!(h.state().quick_tool, QuickTool::Select, "tools pinned: {pinned}");
+    }
+}

@@ -1400,6 +1400,8 @@ fn page_before(ui: &mut egui::Ui, body: &PageBody<'_>, callbacks: &mut PageCallb
         }
         out.context = reply.context;
         out.back_to_select = finish.back_to_select;
+        // PdfCraft JA: Escape put a comment tool down.
+        out.back_to_select |= std::mem::take(&mut session.comments.tool_left);
         out.snapshot = finish.snapshot;
         // Set Page Boxes opens on the current page: the page double-clicked becomes it first.
         if let Some(page) = finish.open_boxes {

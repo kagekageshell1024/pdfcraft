@@ -316,6 +316,7 @@ impl MarksDraft {
         self.updating = Some(Updating::Recorded(i));
         self.range_kept = true;
         self.preview = None;
+        self.reach_every_page();
     }
 
     /// Choose the headers and footers that record no settings. Their settings can't be read
@@ -328,6 +329,16 @@ impl MarksDraft {
         self.updating = Some(Updating::Older);
         self.range_kept = true;
         self.preview = None;
+        self.reach_every_page();
+    }
+
+    /// PdfCraft JA: the document's only header and footer is updated on every page, so the pages inserted since it
+    /// was added get it too. With several, each keeps to its own pages, which tell them apart.
+    fn reach_every_page(&mut self) {
+        if self.update_choice_count() == 1 {
+            self.range = PageRange::default();
+            self.range_kept = false;
+        }
     }
 
     /// Whether `which` is one of the choices Update offers.
@@ -1563,12 +1574,24 @@ mod tests {
 
     #[test]
     fn update_applies_to_a_marks_own_pages_until_the_range_is_changed() {
-        let mut d = updating(vec![mark(vec![0, 1, 4], "Gappy")], vec![], None);
+        // With another header and footer in the document: its only one reaches every page (the next test).
+        let mut d = updating(vec![mark(vec![2], "Other"), mark(vec![0, 1, 4], "Gappy")], vec![], None);
         assert_eq!(d.range, PageRange { scope: PageScope::Range, from: 1, to: Some(5), subset: Subset::All });
         assert_eq!(d.pages(5, 0, &[]), [0, 1, 4], "pages 1, 2 and 5, which no range shows");
         d.range_changed();
         assert_eq!(d.pages(5, 0, &[]), [0, 1, 2, 3, 4], "what the range shows is meant once it is changed");
         assert!(matches!(edit(&d, MarkKind::HeaderFooter, 5, 0, &[]), Edit::UpdateHeaderFooter { pages, .. } if pages == [0, 1, 2, 3, 4]));
+    }
+
+    /// PdfCraft JA: the document's only header and footer is updated on every page, so a page inserted since it was
+    /// added gets it: here page 3, in the middle, and page 5, at the end.
+    #[test]
+    fn update_of_the_only_header_and_footer_reaches_every_page() {
+        let d = updating(vec![mark(vec![0, 1, 3], "Only")], vec![], None);
+        assert_eq!(d.pages(5, 0, &[]), [0, 1, 2, 3, 4]);
+        assert!(matches!(edit(&d, MarkKind::HeaderFooter, 5, 0, &[]), Edit::UpdateHeaderFooter { pages, .. } if pages == [0, 1, 2, 3, 4]));
+        let older = updating(vec![], vec![0, 1], None);
+        assert_eq!(older.pages(3, 0, &[]), [0, 1, 2], "an older one alike");
     }
 
     /// The dialog's fields carry the choice and whether the range is still the one it filled in,

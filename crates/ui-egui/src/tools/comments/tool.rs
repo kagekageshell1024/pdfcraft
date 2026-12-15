@@ -45,6 +45,8 @@ pub(crate) struct CommentsTool<'a> {
     notice: Option<&'a mut Option<&'static str>>,
     map: PageMap<'a>,
     done: &'a mut bool,
+    /// PdfCraft JA: set when Escape puts a comment tool down (`CommentView::tool_left`).
+    left: Option<&'a mut bool>,
     pressed: &'a mut bool,
     quick: QuickTool,
     prefs: Option<&'a CommentPrefs>,
@@ -73,6 +75,7 @@ impl<'a> CommentsTool<'a> {
             notice: None,
             map,
             done,
+            left: None,
             pressed,
             quick: QuickTool::Select,
             prefs: None,
@@ -81,6 +84,13 @@ impl<'a> CommentsTool<'a> {
             caret: None,
             image_aspect: None,
         }
+    }
+
+    /// PdfCraft JA: where Escape says it put a comment tool down, so the app goes back to Select at once. `done` alone
+    /// waits for the next edit, and not at all with the tools pinned, so Escape left the tool in use.
+    pub(crate) fn leaves(mut self, left: &'a mut bool) -> Self {
+        self.left = Some(left);
+        self
     }
 
     /// The tool a press no comment takes goes on to: the text selection, or Fill & Sign's placing.
@@ -357,6 +367,9 @@ impl CanvasTool for CommentsTool<'_> {
             }
             if matches!(self.quick, QuickTool::Comment(_)) {
                 *self.done = true;
+                if let Some(left) = self.left.as_deref_mut() {
+                    *left = true;
+                }
                 return true;
             }
             return false;

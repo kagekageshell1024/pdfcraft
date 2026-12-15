@@ -1,11 +1,13 @@
 use super::right::PanelResult;
 use super::{Nav, PdfCraftApp};
 use craft::behavior::IconId;
-use craft::behavior::{DisplayOrder, GesturePhase, ItemSource, Mixed, Selection};
+use craft::behavior::{DisplayOrder, EditEvent, GesturePhase, ItemSource, Mixed, ReorderKeys, Selection};
 use craft::keymap::CommandRef;
 use craft::ui::buttons::IconButton;
 use craft::ui::choice::Checkbox;
-use craft::ui::contract::{ActivateOn, Bind, CollectionEvent, Props, SelectMode, Show, ShowCollection, ShowContainer, request_rename};
+use craft::ui::contract::{
+    ActivateOn, Bind, CollectionEvent, Props, ReorderMove, ReorderRule, SelectMode, Show, ShowCollection, ShowContainer, request_rename,
+};
 use craft::ui::list::{HueTarget, List, ListRow, OpenSet};
 use craft::ui::menu::{Menu, MenuItem, PanelRow};
 use craft::ui::notices::Notice;
@@ -33,6 +35,13 @@ pub enum BmAction {
     Indent(Vec<usize>),
     /// Move it out to follow its parent.
     Outdent(Vec<usize>),
+    /// PdfCraft JA: a drag in the list. `from` goes to child `index` of `to_parent`, as `Edit::MoveBookmark` takes them:
+    /// the parent's path as it is now, the place counted without the moved bookmark.
+    Move {
+        from: Vec<usize>,
+        to_parent: Vec<usize>,
+        index: usize,
+    },
     /// Copy the bookmark and everything under it to the bookmark clipboard.
     Copy(Vec<usize>),
     /// Copy it, then delete it (one undo step: only the delete changes the document).
@@ -146,6 +155,72 @@ fn item_at<'a>(outline: &'a [OutlineItem], path: &[usize]) -> Option<&'a Outline
     Some(item)
 }
 
+/// PdfCraft JA: where a drag of a bookmark lands, as `Edit::MoveBookmark` takes it: the parent's path as it is now, and
+/// the place among the parent's children counted without the moved bookmark. `rows` is the list's display order;
+/// `ReorderMove::to` counts the rows that remain once the moved one is taken out, and the bookmarks before it that are
+/// the parent's own children are the ones the moved bookmark follows. `None` for a drop that moves nothing: into the
+/// bookmark itself, or to where it already is.
+fn landing<'a>(rows: impl Iterator<Item = &'a Vec<usize>>, mv: &ReorderMove<Vec<usize>>) -> Option<(Vec<usize>, usize)> {
+    let from = &mv.key;
+    let to_parent = mv.parent.clone().unwrap_or_default();
+    let (&place, held) = from.split_last()?;
+    if to_parent.starts_with(from) {
+        return None;
+    }
+    let child = |row: &&Vec<usize>| row.len() == to_parent.len() + 1 && row.starts_with(&to_parent);
+    let index = rows.filter(|row| *row != from).take(mv.to).filter(child).count();
+    (held != to_parent.as_slice() || index != place).then_some((to_parent, index))
+}
+
+/// PdfCraft JA: the path `to_parent` has once the bookmark at `from` is out of its old place: a later sibling of
+/// `from`, on the way to the parent, moves up by one (as `pdfcraft_organize::move_bookmark` counts).
+fn parent_after_removal(from: &[usize], to_parent: &[usize]) -> Vec<usize> {
+    let mut parent = to_parent.to_vec();
+    let Some(depth) = from.len().checked_sub(1) else { return parent };
+    if parent.len() > depth && parent[..depth] == from[..depth] && parent[depth] > from[depth] {
+        parent[depth] -= 1;
+    }
+    parent
+}
+
+/// PdfCraft JA: the path a bookmark at `path` has after the one at `from` moved to child `at` of `parent`, the parent's
+/// path being the one it has without the moved bookmark ([`parent_after_removal`]). The moved bookmark takes what is
+/// under it along; its old later siblings move up by one, and its new later siblings down by one.
+fn moved_path(path: &[usize], from: &[usize], parent: &[usize], at: usize) -> Vec<usize> {
+    if let Some(rest) = path.strip_prefix(from) {
+        return parent.iter().copied().chain([at]).chain(rest.iter().copied()).collect();
+    }
+    let mut moved = parent_after_removal(from, path);
+    if moved.len() > parent.len() && moved.starts_with(parent) && moved[parent.len()] >= at {
+        moved[parent.len()] += 1;
+    }
+    moved
+}
+
+/// PdfCraft JA: the bookmarks with others under them, each at the path it has after the bookmark at `from` moved to
+/// child `index` of `to_parent` (as [`BmAction::Move`] names them), and whether it is open: the open state is kept by
+/// path, and a move changes the paths around it. The bookmark moved into is open, so the moved one shows.
+pub(crate) fn open_after_move(
+    outline: &[OutlineItem],
+    open: &OpenSet<Vec<usize>>,
+    from: &[usize],
+    to_parent: &[usize],
+    index: usize,
+) -> Vec<(Vec<usize>, bool)> {
+    let mut all = Vec::new();
+    groups(outline, &mut Vec::new(), &mut all);
+    let children = if to_parent.is_empty() { outline.len() } else { item_at(outline, to_parent).map_or(0, |parent| parent.children.len()) };
+    let same_parent = from.split_last().is_some_and(|(_, held)| held == to_parent);
+    let at = index.min(children.saturating_sub(usize::from(same_parent)));
+    let parent = parent_after_removal(from, to_parent);
+    let mut after: Vec<(Vec<usize>, bool)> = all.iter().map(|path| (moved_path(path, from, &parent, at), open.is_open(path))).collect();
+    if !parent.is_empty() {
+        after.retain(|(path, _)| *path != parent);
+        after.push((parent, true));
+    }
+    after
+}
+
 fn groups(items: &[OutlineItem], path: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
     if path.len() >= MAX_DEPTH {
         return;
@@ -257,15 +332,21 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
     let list_id = list_id(id);
     let mut held = Selection::<Vec<usize>>::default();
     let row_key = |key: &Vec<usize>| item_at(outline, key).map(|i| vec![i.title.clone().into()]).unwrap_or_default();
-    let list = List::<Vec<usize>>::new(tl!("Bookmarks"))
+    let mut list = List::<Vec<usize>>::new(tl!("Bookmarks"))
         .id(list_id)
         .tree(true)
         .select(SelectMode::Single)
         .activate(ActivateOn::Click)
         .rename(editable)
         .selection(Bind::bound(&mut held))
-        .empty(tl!("No matches."))
-        .filter(&query, row_key);
+        .empty(tl!("No matches."));
+    // PdfCraft JA: a bookmark is dragged to another place, also into or out of a bookmark that has others under it
+    // (Alt+Up and Alt+Down by the keyboard). Not while searching: the rows shown are then only the matches.
+    let draggable = editable && !searching;
+    if draggable {
+        list = list.reorder(ReorderRule::new().into_groups().keys(ReorderKeys::AltArrows));
+    }
+    let list = list.filter(&query, row_key);
 
     let out = list.show_items(ui, &rows, &mut |path, icx| {
         let Some(item) = item_at(outline, path) else { return ListRow::new("") };
@@ -313,6 +394,11 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
                 }
             }
             CollectionEvent::ContextMenu(request) if editable => target = Some(request.key),
+            CollectionEvent::Reorder(EditEvent::Set { after, .. } | EditEvent::Commit { after, .. }) if draggable => {
+                if let Some((to_parent, index)) = landing(rows.0.iter().map(|row| &row.path), &after) {
+                    result.bookmark = Some(BmAction::Move { from: after.key, to_parent, index });
+                }
+            }
             _ => {}
         }
     }
@@ -392,4 +478,57 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
         .show(ui);
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `a`, `G` open over `c` and `d`, `e`, `H`: the rows the list shows.
+    fn rows() -> Vec<Vec<usize>> {
+        vec![vec![0], vec![1], vec![1, 0], vec![1, 1], vec![2], vec![3]]
+    }
+
+    fn drop_of(key: &[usize], to: usize, parent: Option<&[usize]>) -> Option<(Vec<usize>, usize)> {
+        let mv = ReorderMove::new(key.to_vec(), vec![key.to_vec()], to, false).in_group(parent.map(<[usize]>::to_vec));
+        landing(rows().iter(), &mv)
+    }
+
+    /// PdfCraft JA: a drop in the list becomes the parent and the place `Edit::MoveBookmark` takes. `to` counts the
+    /// rows without the dragged one; the place counts the parent's own children before it.
+    #[test]
+    fn a_drop_lands_among_the_parents_children() {
+        // `a` below `d`: at the indent of `G`'s children it is the last of them, at `G`'s own it follows `G`.
+        assert_eq!(drop_of(&[0], 3, Some(&[1])), Some((vec![1], 2)));
+        assert_eq!(drop_of(&[0], 3, None), Some((vec![], 1)));
+        // `d` out of `G`, to the very top and to the very end.
+        assert_eq!(drop_of(&[1, 1], 0, None), Some((vec![], 0)));
+        assert_eq!(drop_of(&[1, 1], 5, None), Some((vec![], 4)));
+        // `e` onto `G`: its first child.
+        assert_eq!(drop_of(&[2], 2, Some(&[1])), Some((vec![1], 0)));
+        // `G` below its own last child, and `c` back where it is, move nothing; nor does `G` into itself.
+        assert_eq!(drop_of(&[1], 3, None), None);
+        assert_eq!(drop_of(&[1, 0], 2, Some(&[1])), None);
+        assert_eq!(drop_of(&[1], 2, Some(&[1])), None);
+    }
+
+    /// PdfCraft JA: after a move every bookmark is found at its new path, so the groups keep their open state.
+    #[test]
+    fn a_move_renumbers_the_paths_around_it() {
+        // `a` (0) becomes the last child of `G` (1), which is then the first bookmark.
+        let parent = parent_after_removal(&[0], &[1]);
+        assert_eq!(parent, [0]);
+        assert_eq!(moved_path(&[0], &[0], &parent, 2), [0, 2], "the moved bookmark");
+        assert_eq!(moved_path(&[1], &[0], &parent, 2), [0], "its new parent moved up");
+        assert_eq!(moved_path(&[1, 1], &[0], &parent, 2), [0, 1]);
+        assert_eq!(moved_path(&[3], &[0], &parent, 2), [2]);
+        // `G` (1), with what is under it, goes to the end: `e` and `H` move up.
+        let top = parent_after_removal(&[1], &[]);
+        assert_eq!(moved_path(&[1, 1], &[1], &top, 3), [3, 1], "its child goes along");
+        assert_eq!(moved_path(&[2], &[1], &top, 3), [1]);
+        assert_eq!(moved_path(&[3], &[1], &top, 3), [2]);
+        // `H` (3) goes to the top: everything else moves down.
+        assert_eq!(moved_path(&[1, 0], &[3], &top, 0), [2, 0]);
+        assert_eq!(moved_path(&[0], &[3], &top, 0), [1]);
+    }
 }

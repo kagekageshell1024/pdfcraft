@@ -1390,6 +1390,21 @@ impl PdfCraftApp {
                 let at = parent[parent.len() - 1] + 1;
                 Edit::MoveBookmark { from: path, to_parent: grand, index: at }
             }
+            // PdfCraft JA: a drag in the list. The bookmarks around it keep their open state at their new paths.
+            A::Move { from, to_parent, index } => {
+                let open = self
+                    .session
+                    .get(id)
+                    .map(|d| crate::panels::bookmarks::open_after_move(&d.info.outline, &self.views[i].bookmarks_open, &from, &to_parent, index));
+                if self.apply_edit(ctx, Edit::MoveBookmark { from, to_parent, index })
+                    && let (Some(open), Some(view)) = (open, self.views.get_mut(i))
+                {
+                    for (path, is_open) in open {
+                        view.bookmarks_open.set(&path, is_open);
+                    }
+                }
+                return;
+            }
             A::Copy(path) => {
                 self.copy_bookmark(id, &path);
                 return;

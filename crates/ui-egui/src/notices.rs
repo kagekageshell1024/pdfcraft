@@ -304,4 +304,32 @@ mod tests {
         assert!(posted(&h.ctx).is_empty());
         assert!(h.state().progress_cards.is_empty());
     }
+
+    /// PdfCraft JA: the Escape nothing else took stops the running job, as its card's Cancel does.
+    #[test]
+    fn escape_stops_a_running_job() {
+        let mut h = Harness::builder().with_size(egui::vec2(1000.0, 700.0)).build_eframe(|cc| {
+            crate::PdfCraftApp::install_runtime(&cc.egui_ctx);
+            {
+                let mut app = PdfCraftApp::for_unit_tests();
+                app.set_option(&egui::Context::default(), "language", "en").unwrap();
+                app
+            }
+        });
+        h.run_steps(2);
+        let progress = Arc::new(JobCount::default());
+        h.state_mut().optimize_run = Some(OptimizeRun {
+            doc: DocId(1),
+            kind: OptimizeKind::Reduce,
+            destination: None,
+            progress: progress.clone(),
+            stage: Arc::new(Mutex::new(OptimizeStage::Discarding)),
+        });
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        assert!(progress.cancelled(), "Escape reached the Optimize job");
+        h.state_mut().optimize_run = None;
+        end_progress(h.state_mut(), ProgressKey::Optimize);
+        h.run_steps(2);
+    }
 }

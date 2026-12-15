@@ -24,14 +24,54 @@ impl PdfCraftApp {
     /// selection and an open menu took theirs before this arm, so full screen stays while any of
     /// them is open. With Preferences ▸ Esc leaves full screen off, only ⌘L / Ctrl+L leaves it. A
     /// Combine file shown large keeps Escape for itself.
-    fn escape(&mut self, _ctx: &egui::Context) {
+    fn escape(&mut self, ctx: &egui::Context) {
         if let Some(view) = self.active.and_then(|i| self.views.get_mut(i))
             && view.escape_closes_find()
         {
             view.find = None;
+        } else if self.escape_puts_the_tool_down(ctx) || self.escape_stops_a_job() {
+            // PdfCraft JA: one thing per press here too, before full screen.
+            ctx.request_repaint();
         } else if self.full_screen() && self.full_screen_escape_exits && self.combine_tab.preview.is_none() {
             self.set_full_screen(false);
         }
+    }
+
+    /// PdfCraft JA: the Escape nothing took puts the tool in use down, as choosing Select does; a comment still being
+    /// drawn goes first. A tool takes its own Escape only while the page has the keyboard, so one pressed right after
+    /// the tool's button was clicked came here and did nothing. Select and Hand stay, and so does Edit text, the Edit
+    /// workspace's own tool. Not while a button is held: that Escape ended the drag, and the tool stays for the next.
+    fn escape_puts_the_tool_down(&mut self, ctx: &egui::Context) -> bool {
+        if matches!(self.quick_tool, QuickTool::Select | QuickTool::Hand | QuickTool::EditText) || ctx.input(|i| i.pointer.any_down()) {
+            return false;
+        }
+        let Some(view) = self.active.and_then(|i| self.views.get_mut(i)) else { return false };
+        let comments = &mut view.session.comments.tool;
+        if !comments.drawing().is_empty() {
+            comments.cancel_drawing();
+            return true;
+        }
+        view.session.measure.cancel();
+        self.quick_tool = QuickTool::Select;
+        true
+    }
+
+    /// PdfCraft JA: the Escape nothing took stops a running job whose progress card offers Cancel, as that Cancel
+    /// does: text recognition, scan clean-up, optimizing. One already asked to stop, and a recognition Edit started by
+    /// itself (it shows no card), leave Escape to full screen. Whether a job was asked to stop.
+    fn escape_stops_a_job(&mut self) -> bool {
+        if self.ocr_batch.as_ref().is_some_and(|count| !count.cancelled()) {
+            self.cancel_ocr_batch();
+        } else if self.ocr_run.as_ref().is_some_and(|run| run.automatic.is_none() && !run.count.cancelled()) {
+            self.cancel_ocr();
+        } else if self.scan_clean_run.as_ref().is_some_and(|run| !run.progress.cancelled()) {
+            self.cancel_scan_clean();
+        } else if self.optimize_run.as_ref().is_some_and(|run| !run.progress.cancelled()) {
+            self.cancel_optimize();
+        } else {
+            return false;
+        }
+        true
     }
 }
 

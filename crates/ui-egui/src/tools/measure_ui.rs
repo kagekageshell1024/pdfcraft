@@ -483,9 +483,11 @@ impl CanvasTool for MeasureTool<'_> {
                 popped
             }
             ToolKey::Cancel => {
+                // PdfCraft JA: with nothing being measured, Escape goes on to the window, which puts the tool down.
+                let measuring = !self.view.points.is_empty() || self.view.reading.is_some();
                 self.view.cancel();
                 self.hover = None;
-                true
+                measuring
             }
             _ => false,
         }

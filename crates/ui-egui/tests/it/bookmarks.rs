@@ -103,6 +103,44 @@ fn new_rename_reorder_indent_delete_and_undo() {
     assert!(h.state().session.get(h.state().views[0].id).unwrap().dirty);
 }
 
+/// Press, move in steps and release, as a user drags.
+fn drag(h: &mut Harness<'static, PdfCraftApp>, from: egui::Pos2, to: egui::Pos2) {
+    h.hover_at(from);
+    h.run_steps(1);
+    h.drag_at(from);
+    h.run_steps(1);
+    for k in 1..=6 {
+        h.hover_at(from + (to - from) * (k as f32 / 6.0));
+        h.run_steps(1);
+    }
+    h.drop_at(to);
+    h.run_steps(4);
+}
+
+/// PdfCraft JA: a bookmark dragged in the list moves there, also into a bookmark that has others under it.
+#[test]
+fn dragging_a_bookmark_moves_it() {
+    let shape = |h: &Harness<'static, PdfCraftApp>| outline(h).into_iter().map(|(title, _, depth)| (title, depth)).collect::<Vec<_>>();
+    let mut h = harness();
+    for title in ["Intro", "Methods", "Results"] {
+        add(&mut h, title);
+    }
+    // Onto the top edge of the first bookmark: it goes before it.
+    let (from, first) = (h.get_by_label("Results").rect(), h.get_by_label("Intro").rect());
+    drag(&mut h, from.center(), first.center_top() + egui::vec2(0.0, 1.0));
+    assert_eq!(shape(&h), [("Results".to_string(), 0), ("Intro".to_string(), 0), ("Methods".to_string(), 0)]);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(3);
+    assert_eq!(shape(&h), [("Intro".to_string(), 0), ("Methods".to_string(), 0), ("Results".to_string(), 0)], "a drag is one undo step");
+
+    // Onto the middle of a bookmark that has one under it: it goes inside, and still shows.
+    menu(&mut h, "Methods", "Indent");
+    let (from, group) = (h.get_by_label("Results").rect(), h.get_by_label("Intro").rect());
+    drag(&mut h, from.center(), group.center());
+    assert_eq!(shape(&h), [("Intro".to_string(), 0), ("Results".to_string(), 1), ("Methods".to_string(), 1)]);
+    h.get_by_label("Results");
+}
+
 #[test]
 fn number_pages_dialog_labels_the_selected_pages() {
     let mut h = harness();
