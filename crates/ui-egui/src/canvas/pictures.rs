@@ -137,10 +137,44 @@ pub struct DocPages<'a> {
     reports: Option<RenderReports>,
     /// PdfCraft JA: how the screen pictures look (`crisp`, `sharper`); print previews are always plain.
     look: Look,
-    /// PdfCraft JA: each page's longest side on screen in the last pass, in device pixels, and the device pixels per
-    /// page point of the pages placed (`on_screen`).
-    on_screen: HashMap<usize, f32>,
+    /// PdfCraft JA: each page as it was placed on screen in the last pass, and the device pixels per page point of
+    /// the pages placed (`on_screen`).
+    on_screen: HashMap<usize, Shown>,
     pixels_per_page_point: Option<f64>,
+}
+
+/// PdfCraft JA: a page as the view shows it (`DocPages::on_screen`).
+#[derive(Clone, Copy, Debug)]
+struct Shown {
+    /// Its longest side in device pixels, as the view asks for its picture.
+    long: f32,
+    /// The whole device pixels the picture store paints its picture over, across and down the screen.
+    size: [u32; 2],
+    /// Device pixels per page point.
+    scale: f64,
+}
+
+/// PdfCraft JA: the picture of a page drawn for its place on screen (`DocPages::exact`).
+#[derive(Clone, Copy, Debug)]
+struct Exact {
+    /// The picture's size in device pixels, before the view's rotation turns it.
+    size: [u32; 2],
+    /// Device pixels per page point.
+    scale: f32,
+}
+
+impl Exact {
+    /// The most pixels a side the renderer draws at a given size can have (its tiles).
+    const TILE_SIDE: u32 = 4096;
+
+    fn long_side(self) -> u32 {
+        self.size[0].max(self.size[1])
+    }
+
+    /// Drawn at exactly `size`; a larger picture only has its longest side exact.
+    fn whole(self) -> bool {
+        self.long_side() <= Self::TILE_SIDE
+    }
 }
 
 impl<'a> DocPages<'a> {
@@ -173,32 +207,46 @@ impl<'a> DocPages<'a> {
     /// pass. The framework asks for the side rounded up to 16 pixels and shrinks the picture onto the screen, which
     /// blends every edge with its neighbours; drawn at the size it shows, each picture pixel is one screen pixel
     /// (the page view places its pages on whole pixels), and the stripes and snapped lines land where they were
-    /// drawn for. A page drawn ahead of showing is measured at the placed pages' zoom, so it is not drawn again as it
-    /// scrolls in. Only with a look other than plain, and only for a request of the size the page shows at.
+    /// drawn for. Both sides are the whole pixels the picture is painted over: a picture one pixel wider than that
+    /// (a side of the page times the zoom, rounded up) is shrunk by that pixel and blurred all over as well. A page
+    /// drawn ahead of showing is measured at the placed pages' zoom, so it is not drawn again as it scrolls in. Only
+    /// with a look other than plain, and only for a request of the size the page shows at.
     #[must_use]
     pub(crate) fn on_screen(mut self, placed: &[PlacedPage], pixels_per_point: f32) -> Self {
-        let side = |p: &PlacedPage| p.rect.width().max(p.rect.height()) * pixels_per_point;
-        self.on_screen = placed.iter().map(|p| (p.page, side(p))).filter(|(_, side)| side.is_finite() && *side >= 1.0).collect();
+        // The picture store paints a picture over its rectangle with each edge on the nearest device pixel.
+        let edge = |v: f32| (v * pixels_per_point).round();
+        let shown = |p: &PlacedPage| Shown {
+            long: p.rect.width().max(p.rect.height()) * pixels_per_point,
+            size: [(edge(p.rect.max.x) - edge(p.rect.min.x)) as u32, (edge(p.rect.max.y) - edge(p.rect.min.y)) as u32],
+            scale: p.scale * f64::from(pixels_per_point),
+        };
+        let usable = |s: &Shown| s.long.is_finite() && s.long >= 1.0 && s.size[0] >= 1 && s.size[1] >= 1 && s.scale.is_finite() && s.scale > 0.0;
+        self.on_screen = placed.iter().map(|p| (p.page, shown(p))).filter(|(_, shown)| usable(shown)).collect();
         self.pixels_per_page_point = placed.first().map(|p| p.scale * f64::from(pixels_per_point)).filter(|s| s.is_finite() && *s > 0.0);
         self
     }
 
-    /// The side, in device pixels, `page`'s picture at `request` is drawn exactly at (`on_screen`); `None`: drawn at
-    /// the request's side.
-    fn exact_side(&self, page: usize, request: &ThumbRequest, print: Option<bool>) -> Option<u32> {
+    /// The size and scale `page`'s picture at `request` is drawn exactly at (`on_screen`); `None`: drawn at the
+    /// request's side.
+    fn exact(&self, page: usize, request: &ThumbRequest, print: Option<bool>) -> Option<Exact> {
         if print.is_some() || request.region.is_some() || self.look == Look::PLAIN {
             return None;
         }
-        let pixels = match self.on_screen.get(&page) {
-            Some(pixels) => *pixels,
+        let turned = self.rotation % 180 == 90;
+        let shown = match self.on_screen.get(&page) {
+            Some(shown) => *shown,
             None => {
                 let info = self.info.and_then(|i| i.pages.get(page))?;
-                (f64::from(info.width.max(info.height)) * self.pixels_per_page_point?) as f32
+                let scale = self.pixels_per_page_point?;
+                let (w, h) = (f64::from(info.width) * scale, f64::from(info.height) * scale);
+                let (across, down) = if turned { (h, w) } else { (w, h) };
+                Shown { long: w.max(h) as f32, size: [across.round().max(1.0) as u32, down.round().max(1.0) as u32], scale }
             }
         };
         let ppp = request.pixels_per_point;
-        let shown = ppp > 0.0 && ThumbRequest::for_cell(pixels / ppp, ppp).side == request.side;
-        shown.then(|| pixels.round().max(1.0) as u32)
+        let asked = ppp > 0.0 && ThumbRequest::for_cell(shown.long / ppp, ppp).side == request.side;
+        let [across, down] = shown.size;
+        asked.then_some(Exact { size: if turned { [down, across] } else { [across, down] }, scale: shown.scale as f32 })
     }
 
     /// The look a picture gets: plain for a print preview, which must match the printout.
@@ -230,7 +278,7 @@ impl<'a> DocPages<'a> {
     fn revision_of(&self, page: usize, request: &ThumbRequest, print: Option<bool>) -> Revision {
         let generation = self.revisions.map_or((self.generation, 0), |r| r.of(page));
         let region = request.region.map(|r| [r.min.x.to_bits(), r.min.y.to_bits(), r.max.x.to_bits(), r.max.y.to_bits()]);
-        let exact = self.exact_side(page, request, print);
+        let exact = self.exact(page, request, print).map(|exact| exact.size);
         Revision::of(&(self.id, generation, request.side, region, self.rotation, print, self.look_for(print), exact))
     }
 
@@ -244,25 +292,32 @@ impl<'a> DocPages<'a> {
         let region = request.region.map(|r| unturned(r, self.rotation));
         let (pw, ph) = (f64::from(info.width), f64::from(info.height));
         let part = region.map_or((pw, ph), |r| (f64::from(r.width()) * pw, f64::from(r.height()) * ph));
-        // PdfCraft JA: the exact side when the page is drawn at its size on screen (the renderer rounds the scaled page
-        // up, past float noise, so the side comes out as asked).
-        let side = self.exact_side(page, request, print).map_or(f64::from(request.side), f64::from);
-        let scale = (side / part.0.max(part.1).max(1e-3)) as f32;
+        // PdfCraft JA: the page drawn at its size on screen, at the zoom it shows at and as a tile of the pixels it is
+        // painted over (`exact`); a picture too large for a tile only has its longest side exact (the renderer rounds
+        // the scaled page up, past float noise, so that side comes out as asked).
+        let exact = self.exact(page, request, print);
+        let side = exact.map_or(f64::from(request.side), |exact| f64::from(exact.long_side()));
+        let scale = match exact {
+            Some(exact) if exact.whole() => exact.scale,
+            _ => (side / part.0.max(part.1).max(1e-3)) as f32,
+        };
         if !scale.is_finite() || scale <= 0.0 {
             return ThumbRender::Later(Box::new(|_| Err(LoadFailure::Unreadable)));
         }
-        let tile = region.map(|r| Tile {
-            x: (f64::from(r.min.x) * pw * f64::from(scale)).floor().max(0.0) as u32,
-            y: (f64::from(r.min.y) * ph * f64::from(scale)).floor().max(0.0) as u32,
-            w: (part.0 * f64::from(scale)).ceil().max(1.0) as u32,
-            h: (part.1 * f64::from(scale)).ceil().max(1.0) as u32,
-        });
+        let whole_page = region.is_none();
+        let tile = region
+            .map(|r| Tile {
+                x: (f64::from(r.min.x) * pw * f64::from(scale)).floor().max(0.0) as u32,
+                y: (f64::from(r.min.y) * ph * f64::from(scale)).floor().max(0.0) as u32,
+                w: (part.0 * f64::from(scale)).ceil().max(1.0) as u32,
+                h: (part.1 * f64::from(scale)).ceil().max(1.0) as u32,
+            })
+            .or_else(|| exact.filter(|exact| exact.whole()).map(|exact| Tile { x: 0, y: 0, w: exact.size[0], h: exact.size[1] }));
         let (bytes, rotation) = (self.bytes.clone(), self.rotation);
         // Installed faces draw on screen only: a print preview must match the printout.
         let config = if print.is_some() { self.config.clone() } else { self.config.clone().on_screen() };
         let look = self.look_for(print);
         let tag = if print.is_some() { PRINT_TAG } else { look.tag(rotation, scale) };
-        let whole_page = tile.is_none();
         ThumbRender::Later(Box::new(move |cancel| {
             if cancel.is_cancelled() {
                 return Err(LoadFailure::Missing);

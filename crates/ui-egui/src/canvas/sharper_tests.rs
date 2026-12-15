@@ -117,7 +117,8 @@ fn the_look_redraws_screen_pictures_but_not_print_previews() {
 
 /// The page view's picture is drawn exactly as many pixels as the page takes on screen, not at the request's side
 /// rounded up to 16 pixels, which the screen shrinks and blurs; a plain look, and a request for another size, keep
-/// the request's side.
+/// the request's side. Both sides are the pixels the page is painted over: the page here shows 135.33 pixels wide,
+/// painted over 135, and a picture of 136 (the width rounded up) would be shrunk by a pixel, blurring all of it.
 #[test]
 fn a_screen_picture_is_drawn_at_the_size_the_page_shows() {
     let mut session = pdfcraft_engine::Session::new();
@@ -129,15 +130,21 @@ fn a_screen_picture_is_drawn_at_the_size_the_page_shows() {
     let placed = [PlacedPage::new(0, rect, scale, (0.0, 203.0))];
     let request = ThumbRequest::for_cell(203.0, 1.0);
     assert!(request.side > 203, "the framework rounds the side up");
-    let long_side = |look: Look, page: usize, request: &ThumbRequest| {
-        let pages = DocPages::new(&session, id).look(look).on_screen(&placed, 1.0);
+    let size = |look: Look, page: usize, request: &ThumbRequest, turned: u16| {
+        let pages = DocPages::new(&session, id).look(look).rotated(turned).on_screen(&placed, 1.0);
         let ThumbRender::Later(job) = pages.render(&page, request) else { panic!("a render job") };
         let Ok(LoadedPicture::Image(image)) = job(&Cancel::new()) else { panic!("a picture") };
-        image.size[0].max(image.size[1])
+        image.size
+    };
+    let long_side = |look: Look, page: usize, request: &ThumbRequest| {
+        let [w, h] = size(look, page, request, 0);
+        w.max(h)
     };
     let look = Look { crisp: Crisp::Medium, ..Look::PLAIN };
-    assert_eq!(long_side(look, 0, &request), 203, "drawn at the size on screen");
-    assert_eq!(long_side(look, 1, &request), 203, "a page drawn ahead of showing, at the placed pages' zoom");
+    let painted = [rect.width().round() as usize, 203];
+    assert_eq!(size(look, 0, &request, 0), painted, "drawn at the size on screen, both ways");
+    assert_eq!(size(look, 1, &request, 0), painted, "a page drawn ahead of showing, at the placed pages' zoom");
+    assert_eq!(size(look, 1, &request, 90), [203, painted[0]], "a page shown turned, drawn ahead of showing");
     assert!(long_side(Look::PLAIN, 0, &request) > 203, "a plain look keeps the framework's size");
     assert!(long_side(look, 0, &ThumbRequest::for_cell(400.0, 1.0)) > 300, "another size is drawn as asked");
 }

@@ -13,7 +13,7 @@ use craft_ui::primitives::textures::{
     Priority, StateLook, TextureState, TextureStoreOptions, ThumbPaint, ThumbRequest, ThumbnailOptions, Thumbnails, texture_side,
 };
 use craft_ui::style::{ComponentStyle, DataColor, StyleCx};
-use egui::{Context, Id, Rect, Response, Vec2, pos2};
+use egui::{Context, Id, Rect, Response, Vec2, pos2, vec2};
 
 /// The options of the page view's picture stores: textures up to the context's side, kept as pages are.
 pub(super) fn picture_options(ctx: &Context) -> ThumbnailOptions {
@@ -224,7 +224,14 @@ impl Component for PagePictures<'_> {
             let band = Rect::from_min_max(pos2(placed.rect.min.x, placed.rect.min.y + top), pos2(placed.rect.max.x, placed.rect.min.y + bottom))
                 .intersect(inside);
             painter.painter = base.with_clip_rect(band);
-            thumbs.paint(&painter, placed.rect, &placed.picture, &paint);
+            // PdfCraft JA patch: a picture made for the page's size on screen is painted pixel for pixel.
+            let rect = match &placed.picture {
+                TextureState::Ready(texture) | TextureState::Loading { stand_in: Some(texture), .. } => {
+                    pixel_for_pixel(placed.rect, texture.size, ppp)
+                }
+                _ => placed.rect,
+            };
+            thumbs.paint(&painter, rect, &placed.picture, &paint);
             if let Some(detail) = Detail::of(placed.rect, band, side, ppp) {
                 let state = details.state(&ctx, self.source, &placed.page, &detail.request, Priority::VISIBLE);
                 // Only a picture of this region: another region's stand-in would sit in the wrong place.
@@ -248,6 +255,16 @@ impl Component for PagePictures<'_> {
     fn finish(self, cx: Cx<'_, Self>) -> Response {
         cx.response.clone()
     }
+}
+
+/// PdfCraft JA patch: where the picture of the page at `page` is painted. A picture within a pixel of the page's size
+/// on screen each way is painted at its own size from the page's corner, one picture pixel on one screen pixel: fitted
+/// into the page's rectangle it is shrunk by that pixel, which blends every line and letter on the page with its
+/// neighbours. Any other picture (one made for another zoom, shown until the new one arrives) fills the page.
+fn pixel_for_pixel(page: Rect, picture: PixelSize, ppp: f32) -> Rect {
+    let (w, h) = (picture.width as f32, picture.height as f32);
+    let near = |pixels: f32, points: f32| (pixels - points * ppp).abs() < 1.5;
+    if ppp > 0.0 && near(w, page.width()) && near(h, page.height()) { Rect::from_min_size(page.min, vec2(w, h) / ppp) } else { page }
 }
 
 /// The picture of the part of a page in view, for a page larger than the texture side.

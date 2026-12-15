@@ -369,3 +369,22 @@ fn small_text_is_drawn_from_its_fonts_pixel_glyphs() {
         assert_eq!(pixels(&render(&far_off, BITMAP_TEXT_TAG, None)), pixels(&render(&far_off, 0, None)), "no pixel glyph at {far}");
     }
 }
+
+/// A table's rule drawn as a thin filled rectangle (a web browser's tables are made of them) snaps as a thin stroke
+/// does: thinner than a pixel, it is drawn in one row of pixels with the ink it had, not in two fainter rows; thicker,
+/// in whole black rows. A wider rectangle is drawn as before.
+#[test]
+fn a_thin_filled_rule_snaps_to_whole_pixels() {
+    let rows = |p: &RenderedPage| pixels(p).chunks(p.width as usize).filter(|row| row.iter().any(|px| px[1] < 250)).count();
+    // 0.6 pixels thick, across two rows of pixels.
+    let hairline = page("0 0 0 rg 5 10.3 30 0.3 re f");
+    let (plain, snapped) = (render(&hairline, 0, None), render(&hairline, SNAP_STROKES_TAG, None));
+    assert_eq!((rows(&plain), rows(&snapped)), (2, 1));
+    assert!(ink(&snapped).abs_diff(ink(&plain)) * 20 < ink(&plain), "the rule keeps its ink");
+    // 1.3 pixels thick.
+    let rule = page("0 0 0 rg 5 10.3 30 0.65 re f");
+    assert!(greys(&render(&rule, 0, None)) > 0);
+    assert_eq!(greys(&render(&rule, SNAP_STROKES_TAG, None)), 0, "whole black rows");
+    let block = page("0 0 0 rg 5.3 10.3 20 6 re f");
+    assert_eq!(pixels(&render(&block, SNAP_STROKES_TAG, None)), pixels(&render(&block, 0, None)));
+}

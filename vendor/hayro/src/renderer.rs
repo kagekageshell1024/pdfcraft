@@ -2174,6 +2174,11 @@ impl Renderer {
         // reading-colours mapping.
         is_text: bool,
     ) {
+        // PdfCraft JA patch: a thin rectangle filled as a rule snaps to whole screen pixels (`screen`).
+        let snapped = (!is_text && !self.inside_pattern && !self.in_type3_glyph)
+            .then(|| crate::screen::snapped_rule(path, transform))
+            .flatten();
+        let path = snapped.as_ref().unwrap_or(path);
         self.ctx.set_fill_rule(convert_fill_rule(fill_rule));
         self.ctx.set_transform(transform);
         // PdfCraft patch: see `may_paint_canvas`.

@@ -15,6 +15,10 @@
 //!   pixels long snap one by one. A stroke with none along an axis moves along it as a whole instead, by as much as
 //!   its longest straight part along it needs: drawings often draw their text as short strokes, and snapped one by
 //!   one, their letters fill in.
+//! - A thin rectangle filled as a rule (the lines of a table made by a web browser are such fills, not strokes) is
+//!   moved onto the screen's pixels likewise ([`snapped_rule`]): one thinner than a pixel into the one row or column
+//!   of pixels its middle is in, keeping its thickness, so it stays as light as it was but is one row rather than two
+//!   fainter ones; a thicker one to a whole number of pixels between pixel edges.
 //! - Small outline glyphs are drawn a little bolder, by stroking their outline after filling it.
 //! - Outline glyphs are fitted to the screen's pixels (`hint`), or small ones drawn from their font's own pixel glyphs
 //!   (`pixel_glyphs`).
@@ -26,7 +30,7 @@
 
 use std::cell::Cell;
 
-use kurbo::{Affine, BezPath, PathEl, Point, Vec2};
+use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Vec2};
 
 /// What a screen render tunes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -181,6 +185,70 @@ pub(crate) fn snapped_stroke(path: &BezPath, transform: Affine, line_width: f32)
         });
     }
     Some((out, (pixels / scale) as f32))
+}
+
+/// While tuning with snapping on: `path`, when it is one rectangle filled across or down the screen no more than
+/// [`SNAP_UP_TO`] screen pixels thick and at least [`SNAP_FROM`] long (a rule drawn as a fill), moved onto the
+/// screen's pixel grid; `None` to fill it as it is. Only its thin side moves, by less than a pixel. Thinner than a
+/// pixel, it goes into the row or column of pixels its middle is in, as thick as it was: the same ink in one row.
+/// Thicker, it becomes a whole number of pixels thick, between pixel edges.
+pub(crate) fn snapped_rule(path: &BezPath, transform: Affine) -> Option<BezPath> {
+    let tuning = current().filter(|t| t.snap_strokes)?;
+    let screen = to_screen(transform, tuning.grid);
+    let [a, b, c, d, _, _] = screen.as_coeffs();
+    let (across, down) = (a.hypot(b), c.hypot(d));
+    let tolerance = 1e-4 * across.max(down);
+    let aligned = (a.abs() <= tolerance && d.abs() <= tolerance) || (b.abs() <= tolerance && c.abs() <= tolerance);
+    if !(aligned && across.is_finite() && down.is_finite() && across > 0.0 && down > 0.0) {
+        return None;
+    }
+    let rule = rectangle(path, screen)?;
+    let (thin, long) = (rule.width().min(rule.height()), rule.width().max(rule.height()));
+    if !(thin > 0.0 && thin <= SNAP_UP_TO && long >= SNAP_FROM) {
+        return None;
+    }
+    let fit = |from: f64, to: f64| {
+        let (thick, middle) = (to - from, (from + to) / 2.0);
+        if thick < 1.0 {
+            let start = middle.floor() + (1.0 - thick) / 2.0;
+            (start, start + thick)
+        } else {
+            let pixels = thick.round();
+            let start = (middle - pixels / 2.0).round();
+            (start, start + pixels)
+        }
+    };
+    let fitted = if rule.height() <= rule.width() {
+        let (y0, y1) = fit(rule.y0, rule.y1);
+        Rect::new(rule.x0, y0, rule.x1, y1)
+    } else {
+        let (x0, x1) = fit(rule.x0, rule.x1);
+        Rect::new(x0, rule.y0, x1, rule.y1)
+    };
+    Some(screen.inverse() * fitted.to_path(0.1))
+}
+
+/// The rectangle `path` is on the screen, when it is one closed run of four straight sides across and down it.
+fn rectangle(path: &BezPath, screen: Affine) -> Option<Rect> {
+    let mut corners = Vec::with_capacity(5);
+    for (i, el) in path.elements().iter().enumerate() {
+        match *el {
+            PathEl::MoveTo(p) if i == 0 => corners.push(screen * p),
+            PathEl::LineTo(p) if corners.len() < 5 => corners.push(screen * p),
+            PathEl::ClosePath if i + 1 == path.elements().len() => {}
+            _ => return None,
+        }
+    }
+    let same = |a: f64, b: f64| (a - b).abs() <= LEVEL;
+    // The pen may come back to its start before the path closes.
+    if corners.len() == 5 && same(corners[4].x, corners[0].x) && same(corners[4].y, corners[0].y) {
+        corners.pop();
+    }
+    let &[p0, p1, p2, p3] = corners.as_slice() else { return None };
+    // Its sides run across and down by turns, either way round.
+    let across_first = same(p0.y, p1.y) && same(p1.x, p2.x) && same(p2.y, p3.y) && same(p3.x, p0.x);
+    let down_first = same(p0.x, p1.x) && same(p1.y, p2.y) && same(p2.x, p3.x) && same(p3.y, p0.y);
+    (across_first || down_first).then(|| Rect::from_points(p0, p2))
 }
 
 /// How far a part may lean, in screen pixels, and still run straight across or down the screen.

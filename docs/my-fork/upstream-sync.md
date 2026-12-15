@@ -11,8 +11,8 @@
 - 写しに加えた変更（図面向けの画面表示、[drawing-display.md](drawing-display.md)）:
   - `vendor/hayro/src/screen.rs`、`vendor/hayro/src/hint.rs`、`vendor/hayro/src/pixel_glyphs.rs`（新しいファイル）
   - `vendor/hayro/src/lib.rs` の `mod screen;`、`mod hint;`、`mod pixel_glyphs;` と `pub use screen::…`
-  - `vendor/hayro/src/renderer.rs` の `PdfCraft JA patch` と書いた7か所（`set_stroke_properties` の2か所、`stroke_path` の2か所、
-    `fill_glyph` の3か所）
+  - `vendor/hayro/src/renderer.rs` の `PdfCraft JA patch` と書いた8か所（`set_stroke_properties` の2か所、`stroke_path` の2か所、
+    `fill_path` の1か所、`fill_glyph` の3か所）
   - `vendor/vello_cpu/src/coverage.rs`（新しいファイル）と、`vendor/vello_cpu/src/lib.rs`・`src/dispatch/single_threaded.rs` の
     `PdfCraft JA patch` と書いた部分（文字と細い線を濃く。`vendor/vello_cpu` は本家の PdfCraft にもある写しなので、
     本家がここを変えたら、この部分を当て直します）
@@ -48,6 +48,9 @@
   絵を文書とページで覚える `DocPage`）。左右に分けた2つの文書を両方「ページを整理」にしても、絵が入れ替わり続けないようにするためです。
   アプリ側は `crates/ui-egui/src/canvas/organize.rs` と `crates/ui-egui/src/panels/pages.rs` の `.document(…)`。
 - テスト: `crates/ui-egui/tests/it/split_view.rs` の `organize_in_both_panes_keeps_each_documents_pictures`。
+- もう1つ変えたところ: `vendor/craft-pages/src/ui/view/pictures.rs` の `PdfCraft JA patch` と書いた部分（`pixel_for_pixel`）。
+  ページの絵がページの画面での大きさと1画素半以内なら、縮めずに1画素ずつそのまま貼ります
+  （[drawing-display.md](drawing-display.md) の「画面の画素数ぴったりで描く」）。
 - craft-libs の rev が変わったら、新しい rev の `crates/pages` を写し直し（`Cargo.toml` は `Cargo.toml.orig` として置き、
   `Cargo.toml` はこのフォークのものを残して rev だけそろえる）、`thumbnails.rs` の `PdfCraft JA` の部分を当て直します。
   本家が同じ問題を直していたら、写しをやめて patch の行を消してかまいません。
