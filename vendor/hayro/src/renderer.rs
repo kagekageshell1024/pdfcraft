@@ -2791,6 +2791,11 @@ impl<'a> Device<'a> for Renderer {
         let path = rect.to_path(0.1);
         match draw_mode {
             PathDrawMode::Fill(fill_rule) => {
+                // PdfCraft JA patch: a thin rule goes through `fill_path`, which snaps it to whole screen pixels.
+                if !self.inside_pattern && !self.in_type3_glyph && crate::screen::snapped_rule(&path, transform).is_some() {
+                    Self::fill_path(self, &path, transform, paint, *fill_rule, false);
+                    return;
+                }
                 self.ctx.set_fill_rule(convert_fill_rule(*fill_rule));
                 self.ctx.set_transform(transform);
                 // PdfCraft patch: see `may_paint_canvas`.

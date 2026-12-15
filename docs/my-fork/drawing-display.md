@@ -165,7 +165,7 @@ PdfCraft は輪郭を縦横とも画素に合わせても8画素ほどの漢字�
 ## 仕組み
 
 - 描画部（hayro）はこのフォークの `vendor/hayro` にある写しを使います（[upstream-sync.md](upstream-sync.md)）。
-  変更は `vendor/hayro/src/screen.rs`、`hint.rs`、`pixel_glyphs.rs` と、`renderer.rs` の `PdfCraft JA patch` と書いた8か所です。
+  変更は `vendor/hayro/src/screen.rs`、`hint.rs`、`pixel_glyphs.rs` と、`renderer.rs` の `PdfCraft JA patch` と書いた9か所です。
 - 画面の描画だけが `hayro::with_screen_tuning` で調整を有効にします。何も設定しない描画は、以前と1画素も変わりません。
 - 描画の要求は tag ビット（`SNAP_STROKES_TAG`、`BOLD_TEXT_TAG`、`HINT_TEXT_TAG`、`HINT_BOTH_AXES_TAG`、`BITMAP_TEXT_TAG`、
   `TEXT_CONTRAST_TAG`、`LINE_CONTRAST_TAG`、`crates/render/src/lcd.rs`）で頼みます。

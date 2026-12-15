@@ -11,8 +11,8 @@
 - 写しに加えた変更（図面向けの画面表示、[drawing-display.md](drawing-display.md)）:
   - `vendor/hayro/src/screen.rs`、`vendor/hayro/src/hint.rs`、`vendor/hayro/src/pixel_glyphs.rs`（新しいファイル）
   - `vendor/hayro/src/lib.rs` の `mod screen;`、`mod hint;`、`mod pixel_glyphs;` と `pub use screen::…`
-  - `vendor/hayro/src/renderer.rs` の `PdfCraft JA patch` と書いた8か所（`set_stroke_properties` の2か所、`stroke_path` の2か所、
-    `fill_path` の1か所、`fill_glyph` の3か所）
+  - `vendor/hayro/src/renderer.rs` の `PdfCraft JA patch` と書いた9か所（`set_stroke_properties` の2か所、`stroke_path` の2か所、
+    `fill_path` の1か所、`draw_rect` の1か所、`fill_glyph` の3か所）
   - `vendor/vello_cpu/src/coverage.rs`（新しいファイル）と、`vendor/vello_cpu/src/lib.rs`・`src/dispatch/single_threaded.rs` の
     `PdfCraft JA patch` と書いた部分（文字と細い線を濃く。`vendor/vello_cpu` は本家の PdfCraft にもある写しなので、
     本家がここを変えたら、この部分を当て直します）
