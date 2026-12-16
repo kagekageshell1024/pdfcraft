@@ -210,7 +210,6 @@ fn several_menu(ui: &mut egui::Ui, outline: &[OutlineItem], chosen: &[Vec<usize>
     if MenuItem::new(tl!("Delete")).show(ui).ran { Some(BmAction::Delete(chosen.to_vec())) } else { moved }
 }
 
-
 fn groups(items: &[OutlineItem], path: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
     if path.len() >= MAX_DEPTH {
         return;

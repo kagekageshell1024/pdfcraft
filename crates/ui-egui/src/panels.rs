@@ -22,7 +22,6 @@ pub(super) mod search_ui;
 pub mod side_panels;
 mod tools;
 
-pub use bookmark_moves::BookmarkMove;
 pub use bookmarks::BmAction;
 pub use tools::left_panel;
 
