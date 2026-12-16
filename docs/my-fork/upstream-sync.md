@@ -78,6 +78,7 @@
   - しおりをドラッグで移動する（`panels/bookmarks.rs` の `landing`、`panels/bookmark_moves.rs`、`editing.rs` の `A::Move`）
     - 子のないしおりの中にも落とせる（`panels/bookmarks.rs` の `taking_drops`）
     - 複数のしおりを選んで、まとめて移動・インデント・削除する（`panels/bookmark_list.rs` と `panels/bookmark_moves.rs`。本家の `BmAction::MoveUp`・`MoveDown`・`Indent`・`Outdent` は `BmAction::Move` にまとめた）
+  - Delete キーで、選んだしおりを削除する（`panels/bookmarks.rs` の `doomed`、`panels/bookmark_moves.rs` の `deleted`、`editing.rs` の `rearrange_bookmarks`）
   - しおりの名前欄を、何も入力せずに離れたときも閉じる（`panels/bookmark_list.rs` の `close_left_name_field`。craft-libs 側で直ったら外す）
   - 文字を選んで Ctrl+B を押すと、その文字がしおりの名前になる（`canvas/bookmark_title.rs`、`editing.rs` の `A::New`）
 - アプリ名「PdfCraft JA」、exe 名 `pdfcraftJA.exe`（`.github/workflows/my-windows-build.yml`）

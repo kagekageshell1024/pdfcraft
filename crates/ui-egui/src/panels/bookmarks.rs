@@ -188,6 +188,14 @@ fn acted_on(chosen: &Selection<Vec<usize>>, path: &[usize]) -> Vec<Vec<usize>> {
     if chosen.items.iter().any(|item| item == path) { chosen.items.clone() } else { vec![path.to_vec()] }
 }
 
+/// PdfCraft JA: what the Delete key deletes: the `chosen` ones, and never a row that only has the keyboard's place. A
+/// search hides rows, so there the chosen one must be among those the list `named`.
+fn doomed(chosen: &Selection<Vec<usize>>, named: &[Vec<usize>], searching: bool) -> Option<BmAction> {
+    let shown = |path: &&Vec<usize>| !searching || named.contains(path);
+    let paths: Vec<_> = chosen.items.iter().filter(shown).cloned().collect();
+    (!paths.is_empty()).then_some(BmAction::Delete(paths))
+}
+
 /// PdfCraft JA: the menu items that move `chosen`, each enabled when it would move one of them.
 fn move_items(ui: &mut egui::Ui, outline: &[OutlineItem], chosen: &[Vec<usize>]) -> Option<BmAction> {
     let mut picked = None;
@@ -343,6 +351,8 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
         .select(if searching { SelectMode::Single } else { SelectMode::Multi })
         .activate(ActivateOn::Click)
         .rename(editable)
+        // PdfCraft JA: Delete and Backspace, while the list has the focus.
+        .deletable(editable)
         .selection(Bind::bound(&mut held))
         .empty(tl!("No matches."));
     // PdfCraft JA: a bookmark is dragged to another place, also into another bookmark or out of one
@@ -394,6 +404,7 @@ pub(super) fn body(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> PanelResult {
             }
             CollectionEvent::Rename(edit) => result.bookmark = retitled(outline, &edit).or(result.bookmark.take()),
             CollectionEvent::ContextMenu(request) if editable => target = Some(request.key),
+            CollectionEvent::Delete(named) => result.bookmark = doomed(&held, &named, searching).or(result.bookmark.take()),
             // PdfCraft JA: only a list that takes drags (`draggable`) reports one.
             CollectionEvent::Reorder(EditEvent::Set { after, .. } | EditEvent::Commit { after, .. }) => {
                 result.bookmark = dropped(&rows, after).or(result.bookmark.take());

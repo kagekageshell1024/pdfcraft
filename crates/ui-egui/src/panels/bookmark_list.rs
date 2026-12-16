@@ -67,10 +67,11 @@ impl BookmarkList {
         self.choose(outline, Selection::single(path));
     }
 
-    /// After the bookmarks at `from` moved to `paths`: they are the chosen ones, and the current row goes with them.
+    /// After the bookmarks at `from` moved to `paths`, or were deleted and left `paths`: these are the chosen ones, and
+    /// the current row goes with them.
     pub(crate) fn follow(&mut self, outline: &[OutlineItem], from: &[Path], paths: Vec<Path>) {
         let lead = from.iter().position(|path| self.selection.lead.as_ref() == Some(path)).unwrap_or(0);
-        let lead = paths.get(lead).cloned();
+        let lead = paths.get(lead).or(paths.first()).cloned();
         self.reveal = lead.iter().cloned().collect();
         self.choose(outline, Selection::new(paths, lead.clone(), lead));
     }

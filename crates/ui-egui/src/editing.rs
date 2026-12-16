@@ -1378,26 +1378,12 @@ impl PdfCraftApp {
             A::SetToCurrentPage(path) => Edit::SetBookmarkPage { path, page: current },
             A::SetStyle(path, bold, italic) => Edit::SetBookmarkStyle { path, bold, italic },
             A::SetColor(path, color) => Edit::SetBookmarkColor { path, color: Some(color) },
-            A::Delete(paths) => match crate::panels::bookmark_moves::deleted(&paths) {
-                Some(edit) => edit,
-                None => return,
-            },
-            // PdfCraft JA: the menu, a drag or Alt with an arrow key, on one or several. The bookmarks around them keep
-            // their open state at their new paths, and the moved ones stay chosen.
+            A::Delete(paths) => {
+                self.rearrange_bookmarks(ctx, &paths, None);
+                return;
+            }
             A::Move(paths, by) => {
-                let moved = self.session.get(id).and_then(|d| {
-                    let open = &self.views.get(i)?.bookmarks_open;
-                    crate::panels::bookmark_moves::moved(&d.info.outline, open, &paths, &by)
-                });
-                let Some(moved) = moved else { return };
-                if self.apply_edit(ctx, moved.edit)
-                    && let (Some(doc), Some(view)) = (self.session.get(id), self.views.get_mut(i))
-                {
-                    for (path, open) in &moved.open {
-                        view.bookmarks_open.set(path, *open);
-                    }
-                    view.bookmark_list.follow(&doc.info.outline, &paths, moved.paths);
-                }
+                self.rearrange_bookmarks(ctx, &paths, Some(&by));
                 return;
             }
             A::Copy(path) => {
@@ -1405,7 +1391,10 @@ impl PdfCraftApp {
                 return;
             }
             A::Cut(path) => match self.copy_bookmark(id, &path) {
-                Some(false) => Edit::DeleteBookmark { path },
+                Some(false) => {
+                    self.rearrange_bookmarks(ctx, &[path], None);
+                    return;
+                }
                 // Paste could not bring back what the copy left out, so the bookmarks stay.
                 Some(true) => {
                     self.notify_tr("Bookmarks nested too deep to list could not be copied, so nothing was cut.");
@@ -1437,6 +1426,26 @@ impl PdfCraftApp {
 }
 
 impl PdfCraftApp {
+    /// PdfCraft JA: moves the bookmarks at `chosen` as `by` says, or deletes them when it is `None`. The bookmarks around
+    /// them keep their open state at their new paths, and the moved ones, or the one next to the deleted ones, are chosen.
+    fn rearrange_bookmarks(&mut self, ctx: &egui::Context, chosen: &[Vec<usize>], by: Option<&crate::panels::bookmark_moves::BookmarkMove>) {
+        use crate::panels::bookmark_moves::{deleted, moved};
+        let Some((i, id)) = self.active_ids() else { return };
+        let planned = self.session.get(id).and_then(|doc| {
+            let (outline, open) = (&doc.info.outline, &self.views.get(i)?.bookmarks_open);
+            by.map_or_else(|| deleted(outline, open, chosen), |by| moved(outline, open, chosen, by))
+        });
+        let Some(planned) = planned else { return };
+        if self.apply_edit(ctx, planned.edit)
+            && let (Some(doc), Some(view)) = (self.session.get(id), self.views.get_mut(i))
+        {
+            for (path, open) in &planned.open {
+                view.bookmarks_open.set(path, *open);
+            }
+            view.bookmark_list.follow(&doc.info.outline, chosen, planned.paths);
+        }
+    }
+
     /// Put the bookmark at `path` and its subtree on the bookmark clipboard. `Some(true)` when
     /// bookmarks nested too deep to list were left out; `None` if it could not be read (the reason
     /// is shown).

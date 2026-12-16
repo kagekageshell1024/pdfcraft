@@ -226,6 +226,57 @@ fn alt_and_an_arrow_key_keep_moving_the_same_bookmark() {
     assert_eq!(shape(&h), shaped([("Results", 0), ("Intro", 0), ("Methods", 0)]));
 }
 
+/// PdfCraft JA: the Delete key deletes the chosen bookmarks as one undo step, then the one that took their place, and
+/// none while a name is typed or the list does not have the focus.
+#[test]
+fn the_delete_key_deletes_the_chosen_bookmarks() {
+    let mut h = harness();
+    for title in ["Intro", "Methods", "Results", "Notes"] {
+        add(&mut h, title);
+    }
+    let all = shaped([("Intro", 0), ("Methods", 0), ("Results", 0), ("Notes", 0)]);
+    let delete = |h: &mut Harness<'static, PdfCraftApp>| {
+        h.key_press(Key::Delete);
+        h.run_steps(3);
+    };
+    menu(&mut h, "Methods", "Rename");
+    field(&h, "Methods");
+    delete(&mut h);
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert_eq!(shape(&h), all, "the name field takes the key");
+
+    click_with(&mut h, "Intro", Modifiers::NONE);
+    click_with(&mut h, "Results", Modifiers::COMMAND);
+    delete(&mut h);
+    assert_eq!(shape(&h), shaped([("Methods", 0), ("Notes", 0)]));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run_steps(3);
+    assert_eq!(shape(&h), all, "one undo step");
+
+    click_with(&mut h, "Intro", Modifiers::NONE);
+    delete(&mut h);
+    delete(&mut h);
+    assert_eq!(shape(&h), shaped([("Results", 0), ("Notes", 0)]), "the next one is chosen after the first");
+
+    // A bookmark taken out of the choice has the keyboard's place, and is not deleted for it.
+    click_with(&mut h, "Results", Modifiers::NONE);
+    click_with(&mut h, "Notes", Modifiers::COMMAND);
+    click_with(&mut h, "Notes", Modifiers::COMMAND);
+    delete(&mut h);
+    assert_eq!(shape(&h), shaped([("Notes", 0)]));
+
+    // On the page the key is not the list's.
+    let page = egui::pos2(500.0, 450.0);
+    h.hover_at(page);
+    h.drag_at(page);
+    h.run_steps(1);
+    h.drop_at(page);
+    h.run_steps(2);
+    delete(&mut h);
+    assert_eq!(shape(&h), shaped([("Notes", 0)]), "the list does not have the focus");
+}
+
 /// PdfCraft JA: a click elsewhere closes the name field, also when nothing was typed, and still does what it does.
 #[test]
 fn leaving_the_name_field_closes_it() {

@@ -1,8 +1,8 @@
-//! PdfCraft JA: moving one or several bookmarks, with what is under them, as one undo step.
+//! PdfCraft JA: moving or deleting one or several bookmarks, with what is under them, as one undo step.
 //!
-//! The moves are played on a copy of the outline's shape in which every bookmark remembers the path it started at. Each
-//! step becomes an `Edit::MoveBookmark` on the outline as the steps before it left it, and the copy then tells where the
-//! moved bookmarks are and which groups are open: both are kept by path, and a move changes the paths around it.
+//! The steps are played on a copy of the outline's shape in which every bookmark remembers the path it started at. Each
+//! step becomes an edit of the outline as the steps before it left it, and the copy then tells where the bookmarks are
+//! and which groups are open: both are kept by path, and a step changes the paths around it.
 
 use super::bookmarks::MAX_DEPTH;
 use craft::ui::list::OpenSet;
@@ -27,10 +27,11 @@ pub enum BookmarkMove {
     To { parent: Vec<usize>, index: usize },
 }
 
-/// A move worked out: the edit, and what the panel keeps by path as it is after it.
+/// A move or a deletion worked out: the edit, and what the panel keeps by path as it is after it.
 pub(crate) struct Moved {
     pub(crate) edit: Edit,
-    /// Where each chosen bookmark is, in the order they were given.
+    /// The bookmarks chosen after it: where each moved one is, in the order they were given, or the one that takes the
+    /// place of the deleted ones.
     pub(crate) paths: Vec<Path>,
     /// The open states that change: the groups keep theirs, and a bookmark others moved into opens, so they show.
     pub(crate) open: Vec<(Path, bool)>,
@@ -41,14 +42,7 @@ pub(crate) fn moved(outline: &[OutlineItem], open: &OpenSet<Path>, chosen: &[Pat
     let mut tree = played(outline, chosen, by)?;
     let edit = one_step("Move bookmark", std::mem::take(&mut tree.edits))?;
     let paths = chosen.iter().filter_map(|was| tree.place(was)).collect();
-    let mut changed = Vec::new();
-    tree.root.each(&mut Vec::new(), &mut |node, path| {
-        let shows = !node.children.is_empty() && (open.is_open(&node.was) || tree.entered.contains(&node.was));
-        if shows != open.is_open(path) {
-            changed.push((path.clone(), shows));
-        }
-    });
-    Some(Moved { edit, paths, open: changed })
+    Some(Moved { edit, paths, open: tree.opened(open) })
 }
 
 /// Whether [`moved`] would move anything.
@@ -56,10 +50,20 @@ pub(crate) fn can_move(outline: &[OutlineItem], chosen: &[Path], by: &BookmarkMo
     played(outline, chosen, by).is_some_and(|tree| !tree.edits.is_empty())
 }
 
-/// The edit that deletes the bookmarks at `chosen` with what is under them; `None` for none.
-pub(crate) fn deleted(chosen: &[Path]) -> Option<Edit> {
+/// The deletion of the bookmarks at `chosen` with what is under them; `None` for none.
+pub(crate) fn deleted(outline: &[OutlineItem], open: &OpenSet<Path>, chosen: &[Path]) -> Option<Moved> {
+    let tops = tops(chosen);
+    let mut tree = Tree::of(outline);
     // From the last one up, so each path still holds when its turn comes.
-    one_step("Delete bookmark", tops(chosen).into_iter().rev().map(|path| Edit::DeleteBookmark { path }).collect())
+    tops.iter().rev().try_for_each(|path| tree.remove(path))?;
+    let edit = one_step("Delete bookmark", std::mem::take(&mut tree.edits))?;
+    // The one after the first deleted one, else the one before it, else the one they were in.
+    let (&at, parent) = tops.first()?.split_last()?;
+    let next: Path = match tree.root.at(parent)?.children.len().checked_sub(1) {
+        Some(last) => parent.iter().copied().chain([at.min(last)]).collect(),
+        None => parent.to_vec(),
+    };
+    Some(Moved { edit, paths: Some(next).filter(|path| !path.is_empty()).into_iter().collect(), open: tree.opened(open) })
 }
 
 /// `edits` as one undo step, named `label` when they are several.
@@ -77,7 +81,7 @@ fn tops(chosen: &[Path]) -> Vec<Path> {
 
 fn played(outline: &[OutlineItem], chosen: &[Path], by: &BookmarkMove) -> Option<Tree> {
     let tops = tops(chosen);
-    let mut tree = Tree { root: Node::of(outline, Vec::new()), edits: Vec::new(), entered: Vec::new() };
+    let mut tree = Tree::of(outline);
     match by {
         BookmarkMove::Up => tops.iter().try_for_each(|was| tree.up(was, &tops))?,
         BookmarkMove::Indent => tops.iter().try_for_each(|was| tree.indent(was, &tops))?,
@@ -144,6 +148,34 @@ struct Tree {
 }
 
 impl Tree {
+    fn of(outline: &[OutlineItem]) -> Tree {
+        Tree { root: Node::of(outline, Vec::new()), edits: Vec::new(), entered: Vec::new() }
+    }
+
+    /// The open states that differ from `open`, which is by the paths at the start.
+    fn opened(&self, open: &OpenSet<Path>) -> Vec<(Path, bool)> {
+        let mut changed = Vec::new();
+        self.root.each(&mut Vec::new(), &mut |node, path| {
+            let shows = !node.children.is_empty() && (open.is_open(&node.was) || self.entered.contains(&node.was));
+            if shows != open.is_open(path) {
+                changed.push((path.clone(), shows));
+            }
+        });
+        changed
+    }
+
+    /// Takes out the bookmark at `path` with what is under it.
+    fn remove(&mut self, path: &[usize]) -> Option<()> {
+        let (&at, parent) = path.split_last()?;
+        let siblings = &mut self.root.at_mut(parent)?.children;
+        if at >= siblings.len() {
+            return None;
+        }
+        siblings.remove(at);
+        self.edits.push(Edit::DeleteBookmark { path: path.to_vec() });
+        Some(())
+    }
+
     /// Where the bookmark that was at `was` is now.
     fn place(&self, was: &[usize]) -> Option<Path> {
         let mut path = Vec::new();
@@ -315,7 +347,25 @@ mod tests {
     #[test]
     fn a_bookmark_under_a_chosen_one_goes_along_with_it() {
         assert_eq!(run(&[&[1], &[1, 1]], BookmarkMove::Up), ("G[c d] a e H".to_owned(), vec!["G".to_owned(), "d".to_owned()]));
-        assert_eq!(deleted(&[vec![1, 0], vec![1]]), Some(Edit::DeleteBookmark { path: vec![1] }));
+        let deleted = deleted(&outline(), &OpenSet::new(), &[vec![1, 0], vec![1]]).unwrap();
+        assert_eq!(deleted.edit, Edit::DeleteBookmark { path: vec![1] });
+    }
+
+    #[test]
+    fn a_deletion_chooses_the_bookmark_next_to_it_and_keeps_groups_open() {
+        let mut open = OpenSet::new();
+        open.set(&vec![1], true);
+        let left = |chosen: &[&[usize]]| {
+            let chosen: Vec<Path> = chosen.iter().map(|path| path.to_vec()).collect();
+            let deleted = deleted(&outline(), &open, &chosen).unwrap();
+            (deleted.paths, deleted.open)
+        };
+        // `G` takes the place of `a` and stays open there.
+        assert_eq!(left(&[&[0]]), (vec![vec![0]], vec![(vec![0], true), (vec![1], false)]));
+        // `H`, the last one, leaves the one before it; `c` and `d` leave the group they were in, which closes.
+        assert_eq!(left(&[&[3]]), (vec![vec![2]], vec![]));
+        assert_eq!(left(&[&[1, 0], &[1, 1]]), (vec![vec![1]], vec![(vec![1], false)]));
+        assert_eq!(left(&[&[0], &[1], &[2], &[3]]), (vec![], vec![]), "none is left");
     }
 
     #[test]
