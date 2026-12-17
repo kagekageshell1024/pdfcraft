@@ -53,12 +53,8 @@ fn near(a: [f64; 4], b: [f64; 4]) -> bool {
 fn colours<const N: usize>(doc: &Document, points: [(u32, u32); N]) -> [[u8; 3]; N] {
     let bytes = write_incremental(doc, &SaveOptions::default()).unwrap();
     let mut renderer = pdfcraft_render::PageRenderer::new(Arc::new(bytes), pdfcraft_render::RenderConfig::default());
-    let page = renderer.render(pdfcraft_render::RenderRequest {
-        page: 0,
-        kind: pdfcraft_render::RequestKind::Pixels,
-        scale: 1.0,
-        ..Default::default()
-    });
+    let page =
+        renderer.render(pdfcraft_render::RenderRequest { page: 0, kind: pdfcraft_render::RequestKind::Pixels, scale: 1.0, ..Default::default() });
     points.map(|(x, y)| {
         let at = (((300 - y) * page.width + x) * 4) as usize;
         [page.rgba[at], page.rgba[at + 1], page.rgba[at + 2]]

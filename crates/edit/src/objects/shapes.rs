@@ -63,12 +63,7 @@ impl PageShape {
 
     /// The shape as Edit a PDF lists objects.
     pub fn object(&self) -> EditableObject {
-        EditableObject {
-            target: ObjectTarget { kind: ObjectKind::Shape, index: self.index },
-            rect: self.rect,
-            content_type: "shape",
-            text: None,
-        }
+        EditableObject { target: ObjectTarget { kind: ObjectKind::Shape, index: self.index }, rect: self.rect, content_type: "shape", text: None }
     }
 
     fn hit(&self, [x, y]: [f64; 2], reach: f64) -> Option<Hit> {

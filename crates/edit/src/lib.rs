@@ -47,8 +47,8 @@ mod rules;
 pub use rules::page_rules;
 pub mod objects;
 pub use objects::{
-    CopiedObjects, EditableObject, MAX_MOVE_OBJECTS, ObjectKind, ObjectTarget, PageShape, copy_objects, delete_shapes, editable_objects, move_objects,
-    page_shapes, paste_objects, shape_at,
+    CopiedObjects, EditableObject, MAX_MOVE_OBJECTS, ObjectKind, ObjectTarget, PageShape, copy_objects, delete_shapes, editable_objects,
+    move_objects, page_shapes, paste_objects, shape_at,
 };
 
 mod flatten;

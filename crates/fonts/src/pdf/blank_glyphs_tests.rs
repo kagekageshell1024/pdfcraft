@@ -17,7 +17,11 @@ fn hollow(keep: &str) -> Vec<u8> {
     let (mut table, mut data) = (Vec::new(), Vec::new());
     for gid in 0..=glyphs {
         let at = u32::try_from(data.len()).unwrap();
-        if long { table.extend(at.to_be_bytes()) } else { table.extend(u16::try_from(at / 2).unwrap().to_be_bytes()) }
+        if long {
+            table.extend(at.to_be_bytes())
+        } else {
+            table.extend(u16::try_from(at / 2).unwrap().to_be_bytes())
+        }
         if kept.contains(&gid) {
             let (a, b) = (loca.get_raw(gid as usize).unwrap() as usize, loca.get_raw(gid as usize + 1).unwrap() as usize);
             data.extend_from_slice(&glyf[a..b]);

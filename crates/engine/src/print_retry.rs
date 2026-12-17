@@ -83,7 +83,8 @@ mod tests {
 
     #[test]
     fn a_job_windows_cannot_convert_goes_again_as_pictures() {
-        for error in ["spooler: Render error: インターフェイスがサポートされていません", "Print job failed: No such interface supported"] {
+        for error in ["spooler: Render error: インターフェイスがサポートされていません", "Print job failed: No such interface supported"]
+        {
             let mut got = Vec::new();
             let sent = send(red(), &mut |pdf| {
                 got.push(images(pdf));
