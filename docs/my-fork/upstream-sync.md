@@ -68,13 +68,21 @@
 - 線種と雲形（`crates/annot/src/line_style.rs`）
 - 「PdfCraftに出力」プリンター（`print-to-pdfcraft.md`）
 - 日本語のヘッダー・フッター・透かし（`crates/edit/src/marks.rs`、`apply.rs`）
+- 「PDFを編集」で、ページに直接描かれた線・四角・塗りを選ぶ、動かす、コピーする、消す
+  （`crates/edit/src/objects/shapes.rs`、`crates/ui-egui/src/tools/object_ui/shapes.rs`。種類は `ObjectKind::Shape`）。
+  本家は画像・まとまった図・文字だけを対象にします。線を描く命令は `checked_streams` の上限 100,000 とは別に数えます
+- 「PDFを編集」で打った日本語が□や空白になるのを防ぐ（`crates/fonts/src/pdf/blank_glyphs.rs`、
+  `crates/ui-egui/src/tools/edit_text_ui/layout.rs` の `own_faces`）
+- Windows が「インターフェイスがサポートされていません」と答えた印刷を、ページを画像にして送り直す
+  （`crates/engine/src/print_retry.rs`、`crates/engine/src/spooler.rs` の `drawn_as_pictures`）
 - 操作まわりの直し（どれも `crates/ui-egui/src/` の `PdfCraft JA` と書いた部分）:
   - 検索バーの上下ボタンと F3・Ctrl+G（`commands.rs` の `find.next`・`find.previous`）
   - 文書にヘッダーとフッターが1つだけのとき、「更新」は全ページを対象にする（`dialogs/marks_ui.rs` の `reach_every_page`）。
     本家は、もとのページだけを対象にします（#5785）。本家のテスト `update_applies_to_a_marks_own_pages_until_the_range_is_changed`
     は、ヘッダーが2つある場合に書き直しています
   - Esc でツールを解除し、進行中の処理を止める（`app/keys.rs` の `escape_puts_the_tool_down`・`escape_stops_a_job`、
-    `tools/comments/tool.rs` の `leaves`、`tools/measure_ui.rs`）
+    `tools/comments/tool.rs` の `leaves`、`tools/measure_ui.rs`）。「PDFを編集」も Esc で終わる（`escape_leaves_edit`。
+    選択の解除が先で、1回に1つずつ）
   - しおりをドラッグで移動する（`panels/bookmarks.rs` の `landing`、`panels/bookmark_moves.rs`、`editing.rs` の `A::Move`）
     - 子のないしおりの中にも落とせる（`panels/bookmarks.rs` の `taking_drops`）
     - 複数のしおりを選んで、まとめて移動・インデント・削除する（`panels/bookmark_list.rs` と `panels/bookmark_moves.rs`。本家の `BmAction::MoveUp`・`MoveDown`・`Indent`・`Outdent` は `BmAction::Move` にまとめた）

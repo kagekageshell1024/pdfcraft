@@ -1,4 +1,4 @@
-use super::{PdfCraftApp, QuickTool, RightPanel, object_ui, prepare};
+use super::{LeftPanel, Mode, PdfCraftApp, QuickTool, RightPanel, object_ui, prepare};
 
 impl PdfCraftApp {
     /// The keys the app reads itself, after the runtime has fired the catalog's commands (V and H
@@ -39,11 +39,19 @@ impl PdfCraftApp {
 
     /// PdfCraft JA: the Escape nothing took puts the tool in use down, as choosing Select does; a comment still being
     /// drawn goes first. A tool takes its own Escape only while the page has the keyboard, so one pressed right after
-    /// the tool's button was clicked came here and did nothing. Select and Hand stay, and so does Edit text, the Edit
-    /// workspace's own tool. Not while a button is held: that Escape ended the drag, and the tool stays for the next.
+    /// the tool's button was clicked came here and did nothing. Select and Hand stay. Add text goes back to Edit text
+    /// inside Edit a PDF, and Edit text leaves Edit a PDF ([`Self::escape_leaves_edit`]). Not while a button is held:
+    /// that Escape ended the drag, and the tool stays for the next.
     fn escape_puts_the_tool_down(&mut self, ctx: &egui::Context) -> bool {
-        if matches!(self.quick_tool, QuickTool::Select | QuickTool::Hand | QuickTool::EditText) || ctx.input(|i| i.pointer.any_down()) {
+        if ctx.input(|i| i.pointer.any_down()) {
             return false;
+        }
+        let edit_panel = self.left == LeftPanel::Tool("edit");
+        match self.quick_tool {
+            QuickTool::EditText => return self.escape_leaves_edit(ctx),
+            QuickTool::Select if edit_panel => return self.escape_leaves_edit(ctx),
+            QuickTool::Select | QuickTool::Hand => return false,
+            _ => {}
         }
         let Some(view) = self.active.and_then(|i| self.views.get_mut(i)) else { return false };
         let comments = &mut view.session.comments.tool;
@@ -52,7 +60,36 @@ impl PdfCraftApp {
             return true;
         }
         view.session.measure.cancel();
-        self.quick_tool = QuickTool::Select;
+        let back_to_edit = self.quick_tool == QuickTool::AddText && (edit_panel || self.mode == Mode::Edit);
+        self.quick_tool = if back_to_edit { QuickTool::EditText } else { QuickTool::Select };
+        true
+    }
+
+    /// PdfCraft JA: the Escape nothing took leaves Edit a PDF, the Edit tab and All tools ▸ Edit a PDF alike. A crop or
+    /// a selection goes first, one per press, when the page didn't have the keyboard to let go of it itself; a
+    /// paragraph still open is applied, as leaving for another tool does. Organize Pages keeps Escape for its pages.
+    fn escape_leaves_edit(&mut self, ctx: &egui::Context) -> bool {
+        let Some(view) = self.active.and_then(|i| self.views.get_mut(i)).filter(|view| !view.organize) else { return false };
+        let session = &mut view.session;
+        if session.image_selection.as_mut().is_some_and(|image| image.crop.take().is_some()) {
+            return true;
+        }
+        if session.line_editor.is_none() {
+            let objects = session.objects.count() > 0;
+            session.objects.clear();
+            let picture = session.image_selection.take().is_some();
+            if crate::content_ui::deselect(session) || objects || picture {
+                return true;
+            }
+        }
+        if self.mode == Mode::Edit {
+            self.enter_mode(ctx, Mode::AllTools);
+        } else {
+            self.put_down_edit_text(ctx);
+        }
+        if self.left == LeftPanel::Tool("edit") {
+            self.left = LeftPanel::AllTools;
+        }
         true
     }
 

@@ -51,6 +51,7 @@ pub mod optimizer;
 mod page_filter;
 mod pictures;
 pub mod print_raster;
+pub mod print_retry;
 pub mod printcheck;
 mod protection;
 mod rename;
@@ -126,7 +127,7 @@ pub use pdfcraft_measure as measure;
 pub use pdfcraft_xfa::Report as XfaLayout;
 
 pub use object_clip::{ObjectClip, ObjectClipboard};
-pub use pdfcraft_edit::{EditableObject, MAX_MOVE_OBJECTS, ObjectKind, ObjectTarget};
+pub use pdfcraft_edit::{EditableObject, MAX_MOVE_OBJECTS, ObjectKind, ObjectTarget, PageShape, shape_at};
 
 pub use pdfcraft_fonts::{MAX_SIGNATURE_CHARS, ScriptOutline, script_missing, script_outline, undrawable_message};
 

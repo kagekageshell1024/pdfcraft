@@ -1484,6 +1484,10 @@ fn page_body(ui: &mut egui::Ui, body: &PageBody<'_>, callbacks: &mut PageCallbac
             Some((Owner::Added { index }, page)) => Some((page, index)),
             _ => None,
         };
+        // PdfCraft JA: what a click here would select of the page's own lines and areas.
+        if cx.tool == QuickTool::EditText && cx.can_modify && parts_out.hovered.is_none() && parts_out.press.is_none() {
+            crate::object_ui::hover_outline(ui, body, session, cx.doc, cx.info, geo);
+        }
         let edits = [
             crate::edit_text_ui::picture_controls(ui, body, session, cx.doc, cx.info, geo),
             crate::object_ui::object_controls(ui, body, session, cx.info, parts_out.press.as_slice(), geo),

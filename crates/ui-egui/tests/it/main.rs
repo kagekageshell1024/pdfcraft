@@ -96,6 +96,7 @@ mod show_boxes;
 mod side_panels;
 mod signing;
 mod snapshot_tabs;
+mod shapes_and_escape;
 mod split_view;
 mod split_view_edits;
 mod split_view_find;

@@ -585,6 +585,7 @@ pub(crate) fn edit_text_press(
                 && start.clicks >= 2
                 && start.origin.distance(pos) <= 3.0
                 && let Some(target) = session.objects.target_at(index)
+                && target.kind != pdfcraft_engine::ObjectKind::Shape
             {
                 session.objects.clear();
                 let mut forwarded = *press;
@@ -602,6 +603,8 @@ pub(crate) fn edit_text_press(
                         let edit_on_click = matches!(tool, QuickTool::AddText | QuickTool::EditText);
                         crate::tools::content_ui::added_press(session, doc, pages, &forwarded, edit_on_click)
                     }
+                    // PdfCraft JA: a shape has nothing to open.
+                    pdfcraft_engine::ObjectKind::Shape => None,
                 };
             }
             crate::tools::object_ui::objects_press(session, doc, info, press, geo)

@@ -213,6 +213,16 @@ fn offered(printer: Option<&str>, printers: &[craft::print::ui::Printer]) -> boo
     printer.is_none_or(|name| printers.iter().any(|p| p.name == name))
 }
 
+/// PdfCraft JA: what the notice says of a job Windows took only as pictures: sheets of the first try may be out already.
+#[cfg(not(target_arch = "wasm32"))]
+fn sent_as_pictures(message: &str) -> String {
+    if crate::i18n::current().code() == "ja" {
+        format!("{message}（そのままでは印刷できなかったため、ページを画像にして送り直しました。先に出た用紙があれば重複します）")
+    } else {
+        format!("{message} (the pages went as pictures, since they couldn't be printed as they are; sheets already out come out again)")
+    }
+}
+
 /// What a started print left to do for the dialog's held OK.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrintStart {
@@ -598,14 +608,16 @@ impl PdfCraftApp {
                 // drivers print them as they are.
                 let flatten = job.printer.as_deref().is_some_and(spool::gdi_driver);
                 let bytes = pdfcraft_engine::spooler::spooler_copy(bytes, &mut job, flatten);
-                match &spooler {
-                    Some(submit) => submit(&bytes, &job),
-                    None => spool::submit_with_progress(&bytes, &job, &mut |sent, sheets| {
+                // PdfCraft JA: a job Windows can't convert for the printer goes again as pictures.
+                let sent = pdfcraft_engine::print_retry::send(bytes, &mut |bytes: &[u8]| match &spooler {
+                    Some(submit) => submit(bytes, &job),
+                    None => spool::submit_with_progress(bytes, &job, &mut |sent, sheets| {
                         progress.set(sent, sheets);
                         wake.wake();
                     })
                     .map_err(|e| e.to_string()),
-                }
+                });
+                sent.map(|sent| if sent.as_pictures { sent_as_pictures(&sent.message) } else { sent.message })
             })
             .unwrap_or_else(|_| Err("the print job stopped unexpectedly".into()))
         });

@@ -16,6 +16,9 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 
 use pdfcraft_cos::{DecodeBudget, Dict, Document, Object, Stream};
 
+mod blank_glyphs;
+pub use blank_glyphs::without_blank_characters;
+
 /// How the bytes of a string map to codes.
 #[derive(Clone, Debug, PartialEq)]
 enum Codes {

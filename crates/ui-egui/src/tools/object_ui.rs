@@ -19,10 +19,17 @@ use pdfcraft_render::DocInfo;
 use crate::canvas::page_parts::{Owner, PageLayer, PagePart, PagePress};
 use crate::canvas::{DocView, PageGeometry, PageSession, PageXform};
 
+mod shapes;
+pub(crate) use shapes::hover_outline;
+
 #[derive(Default)]
 pub(crate) struct ObjectSelection {
     generation: Option<u64>,
     cache: HashMap<usize, Result<Vec<EditableObject>, String>>,
+    /// PdfCraft JA: the pages' own lines and areas (see [`shapes`]).
+    shapes: HashMap<usize, std::sync::Arc<Vec<pdfcraft_engine::PageShape>>>,
+    /// PdfCraft JA: the press under way closed text being typed: its click selects no shape.
+    closed_text: bool,
     page: Option<usize>,
     selected: Vec<EditableObject>,
     /// Expected geometry after our own edit, for remapping indexes that grouping can change.
@@ -117,11 +124,18 @@ impl ObjectSelection {
         let generation = doc.edit_generation();
         if self.generation != Some(generation) {
             self.cache.clear();
+            self.shapes.clear();
             let expected = self.pending.take();
             let remapped = self.page.zip(expected).and_then(|(page, expected)| {
-                let inventory = doc.editable_objects(page).ok()?;
+                let others = expected.iter().any(|o| o.target.kind != ObjectKind::Shape);
+                let inventory = if others { doc.editable_objects(page).ok()? } else { Vec::new() };
                 let mut out = Vec::new();
                 for old in expected {
+                    // PdfCraft JA: a shape keeps its number.
+                    if old.target.kind == ObjectKind::Shape {
+                        out.push(self.shape_object(doc, page, old.target)?);
+                        continue;
+                    }
                     let mut matches = inventory.iter().filter(|o| {
                         o.target.kind == old.target.kind
                             && o.content_type == old.content_type
@@ -202,7 +216,13 @@ fn leave_single(session: &mut PageSession) {
 pub(crate) fn select_all(view: &mut DocView, doc: &Document) {
     let page = view.current();
     let session = &mut view.session;
-    match session.objects.inventory(doc, page) {
+    let inventory = session.objects.inventory(doc, page).map(|mut objects| {
+        // PdfCraft JA: the page's own lines and areas too, unless that makes too many to select together.
+        let room = MAX_MOVE_OBJECTS.saturating_sub(objects.len());
+        objects.extend(session.objects.shape_objects(doc, page, room));
+        objects
+    });
+    match inventory {
         Ok(objects) if objects.len() > MAX_MOVE_OBJECTS => session.objects.notice = Some(tl!("Select at most 1000 objects at a time.").into()),
         Ok(objects) => {
             session.objects.clear();
@@ -240,7 +260,8 @@ pub(crate) fn modified_press_at(session: &mut PageSession, doc: &Document, info:
         }
         ModifiedTarget::Objects(objects) => objects,
     };
-    let Some(object) = object_at(xf, info, page, &objects, p).and_then(|t| objects.iter().find(|o| o.target == t)) else {
+    let object = object_at(xf, info, page, &objects, p).and_then(|t| objects.iter().find(|o| o.target == t)).cloned();
+    let Some(object) = object.or_else(|| shapes::under(session, doc, info, page, xf, p)) else {
         return false;
     };
     if session.objects.page != Some(page) {
@@ -253,7 +274,7 @@ pub(crate) fn modified_press_at(session: &mut PageSession, doc: &Document, info:
     if let Some(index) = s.selected.iter().position(|o| o.target == object.target) {
         s.selected.remove(index);
     } else if s.selected.len() < MAX_MOVE_OBJECTS {
-        s.selected.push(object.clone());
+        s.selected.push(object);
     } else {
         s.notice = Some(tl!("Select at most 1000 objects at a time.").into());
     }
@@ -275,7 +296,10 @@ pub(crate) fn modified_press(session: &mut PageSession, doc: &Document, info: &D
         _ => press.phase.start().is_some_and(|start| match modified_target(session, doc, press.page, &xf, start.origin) {
             ModifiedTarget::None => false,
             ModifiedTarget::Refused(_) => true,
-            ModifiedTarget::Objects(objects) => object_at(&xf, info, press.page, &objects, start.origin).is_some(),
+            ModifiedTarget::Objects(objects) => {
+                object_at(&xf, info, press.page, &objects, start.origin).is_some()
+                    || shapes::under(session, doc, info, press.page, &xf, start.origin).is_some()
+            }
         }),
     }
 }
@@ -304,6 +328,7 @@ fn modified_target(session: &mut PageSession, doc: &Document, page: usize, xf: &
 /// An area selection begins: the single selections of the families let go. The sweep itself is the
 /// press's span, read from each pass's press phase.
 pub(crate) fn begin_marquee(session: &mut PageSession, mods: Mods) -> Option<Edit> {
+    session.objects.closed_text = session.line_editor.is_some() || session.content.draft.is_some();
     let edit = super::edit_text_ui::take_paragraph_edit(session);
     leave_single(session);
     session.objects.marquee_mods = mods;
@@ -347,19 +372,47 @@ pub(crate) fn end_marquee(
         session.objects.clear();
         return;
     }
+    // PdfCraft JA: a click on a line or area the page draws itself selects it.
+    let closed_text = std::mem::take(&mut session.objects.closed_text);
+    if rect.width() <= 3.0
+        && rect.height() <= 3.0
+        && !(mods.shift || mods.cmd || mods.ctrl || closed_text)
+        && let Some(object) = shapes::under(session, doc, info, page, &xf, start.origin)
+    {
+        session.objects.clear();
+        session.objects.page = Some(page);
+        session.objects.selected.push(object);
+        return;
+    }
     let Ok(objects) = session.objects.inventory(doc, page) else {
         session.objects.clear();
         return;
     };
     let area = rect.intersect(xf.rect);
     let sweeps = area.width() > 3.0 && area.height() > 3.0;
-    let items = objects.iter().filter(|_| sweeps).map(|o| (o.target, screen(&xf, info, page, o)));
-    let targets = sweep.selection(items);
+    // PdfCraft JA: the page's own lines and areas wholly inside it too; more of them than can be selected together
+    // leave the selection to the other objects there.
+    let drawn = if sweeps { session.objects.shapes_in(doc, info, page, &xf, area) } else { Vec::new() };
+    let swept = |objects: &[EditableObject]| {
+        let items = objects.iter().filter(|_| sweeps).map(|o| (o.target, screen(&xf, info, page, o)));
+        sweep.selection(items)
+    };
+    let alone = objects.len();
+    let mut objects = objects;
+    objects.extend(drawn);
+    let mut targets = swept(&objects);
+    if targets.len() > MAX_MOVE_OBJECTS {
+        let others = swept(objects.get(..alone).unwrap_or_default());
+        if !others.is_empty() {
+            targets = others;
+        }
+    }
     if targets.len() > MAX_MOVE_OBJECTS {
         session.objects.notice = Some(tl!("Select at most 1000 objects at a time.").into());
         return;
     }
-    let selected: Vec<EditableObject> = targets.iter().filter_map(|t| objects.iter().find(|o| o.target == *t).cloned()).collect();
+    let known = || objects.iter().chain(&session.objects.selected);
+    let selected: Vec<EditableObject> = targets.iter().filter_map(|t| known().find(|o| o.target == *t).cloned()).collect();
     session.objects.clear();
     if !selected.is_empty() {
         session.objects.page = Some(page);
@@ -427,7 +480,10 @@ pub(crate) fn object_controls(
             })
             .unwrap_or(Vec2::ZERO);
         let rects: Vec<Rect> = s.selected.iter().map(|o| screen(&xf, info, page, o)).collect();
-        let shown: Vec<BezPath> = rects.iter().map(|r| outline_path(body, r.translate(offset))).collect();
+        // PdfCraft JA: a shape shows its own outline, not the box round it.
+        let own = |o: &EditableObject| shapes::outline(body, s, &xf, info, page, o, offset);
+        let shown: Vec<BezPath> =
+            s.selected.iter().zip(&rects).map(|(o, r)| own(o).unwrap_or_else(|| outline_path(body, r.translate(offset)))).collect();
         SelectionOutline::solid(tl!("Selected object"), &shown).color(accent_ink(ui, 1.0)).show(ui);
         if rects.len() > 1 {
             let union = rects.iter().fold(Rect::NOTHING, |u, r| u.union(*r)).translate(offset).expand(4.0);
@@ -474,7 +530,8 @@ pub(crate) fn page_parts(
             continue;
         }
         out.extend(s.selected.iter().enumerate().map(|(index, o)| {
-            PagePart::new(Owner::Objects { index }, page, HitShape::Rect(screen(&xf, info, page, o)), PageLayer::Placed).cursor(CursorIcon::Move)
+            let shape = shapes::hit_shape(s, &xf, info, page, o).unwrap_or_else(|| HitShape::Rect(screen(&xf, info, page, o)));
+            PagePart::new(Owner::Objects { index }, page, shape, PageLayer::Placed).cursor(CursorIcon::Move)
         }));
     }
 }

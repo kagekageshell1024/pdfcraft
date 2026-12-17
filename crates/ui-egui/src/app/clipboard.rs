@@ -348,6 +348,9 @@ impl PdfCraftApp {
             return false;
         }
         let before = doc.editable_objects(page).unwrap_or_default();
+        // PdfCraft JA: pasted shapes are drawn last, so they are numbered after the page's own.
+        let shapes = clipboard.clip().objects().iter().any(|o| o.target.kind == pdfcraft_engine::ObjectKind::Shape);
+        let own = if shapes { doc.page_shapes(page).ok().and_then(|s| s.last().map(|s| s.index)) } else { None };
         let edit = match clipboard.paste(doc, page) {
             Ok(edit) => edit,
             Err(e) => {
@@ -358,7 +361,14 @@ impl PdfCraftApp {
         if !self.apply_edit(ctx, edit) {
             return false;
         }
-        if let (Some(Ok(after)), Some(view)) = (self.session.get(id).map(|d| d.editable_objects(page)), self.views.get_mut(i)) {
+        let after = self.session.get(id).map(|d| {
+            let mut after = d.editable_objects(page)?;
+            if shapes {
+                after.extend(d.page_shapes(page)?.iter().filter(|s| own.is_none_or(|own| s.index > own)).map(pdfcraft_engine::PageShape::object));
+            }
+            Ok::<_, String>(after)
+        });
+        if let (Some(Ok(after)), Some(view)) = (after, self.views.get_mut(i)) {
             view.session.objects.select_pasted(page, &before, after);
         }
         true

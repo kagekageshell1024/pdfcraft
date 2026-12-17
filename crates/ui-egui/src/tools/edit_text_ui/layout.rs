@@ -1,5 +1,6 @@
 use craft::ui::fonts::{FaceBytes, FaceState, FontRef};
 use craft::ui::primitives::FacesCx;
+use std::collections::BTreeSet;
 
 use egui::{Color32, FontFamily, FontId};
 
@@ -81,6 +82,9 @@ pub(crate) fn editor_fill(text: Color32) -> Color32 {
 /// Word-created PDFs often split one face into several subsets: each face chains the page's other
 /// subsets of the same face, so a character one subset lacks takes a sibling's glyph before the
 /// interface family's.
+///
+/// PdfCraft JA: the app's own document faces end each chain, so a typed character none of the page's subsets has shows as
+/// Apply will draw it. A document face is drawn without the interface family, which left Japanese as empty boxes.
 pub(crate) fn source_faces(cx: &impl FacesCx, doc: &pdfcraft_engine::Document, page: usize) -> BTreeMap<String, FontRef> {
     let programs: Vec<_> = doc.text_editor_fonts(page).into_iter().filter(|font| !font.choice_only).collect();
     // Each program's face key, its resource and its document-face key.
@@ -89,18 +93,48 @@ pub(crate) fn source_faces(cx: &impl FacesCx, doc: &pdfcraft_engine::Document, p
         .map(|p| (pdfcraft_fonts::embedding::face_key(&p.face), p.resource.as_str(), format!("pdf-source-{}-{}", p.resource, p.bytes.len())))
         .collect();
     let mut faces = BTreeMap::new();
+    let own: BTreeMap<(bool, bool), Vec<String>> =
+        programs.iter().map(|p| face_style(&p.face)).collect::<BTreeSet<_>>().into_iter().map(|style| (style, own_faces(cx, style))).collect();
     for (program, (face, resource, key)) in programs.iter().zip(&keys) {
-        let siblings: Vec<String> = keys.iter().filter(|(f, r, _)| f == face && r != resource).map(|(.., k)| k.clone()).collect();
+        let mut chain: Vec<String> = keys.iter().filter(|(f, r, _)| f == face && r != resource).map(|(.., k)| k.clone()).collect();
+        chain.extend(own.get(&face_style(&program.face)).into_iter().flatten().cloned());
         // The load runs as a job: it takes the face already made, so the program's bytes are copied once, here.
         let state = cx.document_face(key, || {
-            let face = FaceBytes::new(Arc::from(program.bytes.as_slice()), 0).chain(siblings);
-            move || Some(face)
+            // PdfCraft JA: characters the subset lists without an outline go to the next face too.
+            let bytes = program.bytes.clone();
+            move || Some(FaceBytes::new(Arc::from(pdfcraft_fonts::pdf::without_blank_characters(bytes)), 0).chain(chain))
         });
         if let FaceState::Ready(face) = state {
             faces.insert(program.resource.clone(), face);
         }
     }
     faces
+}
+
+/// PdfCraft JA: whether the source face `name` is a serif (Mincho) one, and whether it is bold.
+fn face_style(name: &str) -> (bool, bool) {
+    let lower = name.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
+    let serif = has(&["mincho", "明朝", "ryumin", "serif", "times", "roman", "century", "cambria", "georgia", "garamond", "palatino"]);
+    (serif && !has(&["sans"]), has(&["bold", "black", "heavy", "demi"]))
+}
+
+/// PdfCraft JA: how many of the app's Japanese faces stand behind a source face; the first has nearly every character.
+const OWN_JAPANESE_FACES: usize = 2;
+
+/// PdfCraft JA: the keys of the app's faces for text of the style (serif, bold), asked for in this pass: those the text is
+/// written into the PDF with.
+fn own_faces(cx: &impl FacesCx, (serif, bold): (bool, bool)) -> Vec<String> {
+    let japanese = pdfcraft_fonts::document_japanese_fonts_for_style(serif, bold).into_iter().take(OWN_JAPANESE_FACES);
+    japanese
+        .chain(pdfcraft_fonts::document_latin_fonts(bold))
+        .map(|face| {
+            let key = format!("pdf-own-{}", face.name());
+            // Chained by its key: only whether it is there matters here, and a face that lands late joins its chains then.
+            let _ = cx.document_face(&key, || move || Some(FaceBytes::new(Arc::from(face.bytes), face.index)));
+            key
+        })
+        .collect()
 }
 
 pub(super) fn editor_job(
@@ -409,5 +443,25 @@ fn place_on_source_words(g: &mut egui::Galley, block: &pdfcraft_engine::TextBloc
             }
         }
         row.size.x = row.glyphs.iter().map(|g| g.pos.x + g.advance_width).fold(row.size.x.min(0.0), f32::max);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::face_style;
+
+    /// The app's face that stands behind a source face is of its style.
+    #[test]
+    fn a_source_faces_name_tells_its_style() {
+        for (name, want) in [
+            ("MS-Mincho", (true, false)),
+            ("ＭＳ 明朝", (true, false)),
+            ("TimesNewRomanPS-BoldMT", (true, true)),
+            ("MS-Gothic", (false, false)),
+            ("Meiryo-Bold", (false, true)),
+            ("NotoSansSerifless", (false, false)),
+        ] {
+            assert_eq!(face_style(name), want, "{name}");
+        }
     }
 }

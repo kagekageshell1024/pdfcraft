@@ -21,7 +21,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use pdfcraft_content::{Matrix, Op, serialize_ops};
 use pdfcraft_cos::{Dict, Document, ObjRef, Object, Stream};
 
-use super::{EditableObject, MAX_COORDINATE, MAX_MOVE_OBJECTS, ObjectKind, ObjectTarget, checked_streams, editable_objects, valid_rect};
+use super::{
+    EditableObject, MAX_COORDINATE, MAX_MOVE_OBJECTS, ObjectKind, ObjectTarget, PageShape, checked_streams, editable_objects, page_shapes, shapes,
+    valid_rect,
+};
 use crate::EditError;
 use crate::ungroup::{CATEGORIES, DEFAULT_SPACES, MAX_FORM_BYTES, Ungrouped, page_blend_space, resource_operand, ungroup_ops};
 
@@ -57,7 +60,13 @@ pub fn copy_objects(doc: &Document, page: usize, targets: &[ObjectTarget]) -> Re
     if targets.is_empty() || targets.len() > MAX_MOVE_OBJECTS {
         return Err(EditError::Invalid("select between 1 and 1000 objects to copy".into()));
     }
-    let mut inventory: BTreeMap<_, _> = editable_objects(doc, page)?.into_iter().map(|o| (o.target, o)).collect();
+    // PdfCraft JA: each inventory is read only for what was selected from it.
+    let wants = |shape: bool| targets.iter().any(|t| (t.kind == ObjectKind::Shape) == shape);
+    let mut listed = if wants(false) { editable_objects(doc, page)? } else { Vec::new() };
+    if wants(true) {
+        listed.extend(page_shapes(doc, page)?.iter().map(PageShape::object));
+    }
+    let mut inventory: BTreeMap<_, _> = listed.into_iter().map(|o| (o.target, o)).collect();
     let mut objects = Vec::with_capacity(targets.len());
     for target in targets.iter().collect::<BTreeSet<_>>() {
         objects
@@ -72,6 +81,7 @@ pub fn copy_objects(doc: &Document, page: usize, targets: &[ObjectTarget]) -> Re
     let ops = pieces.parse().ops;
     let mut keep = crate::text::paragraph_ops(doc, page, &indexes(ObjectKind::Text), false)?;
     keep.extend(crate::images::image_ops(doc, page, &indexes(ObjectKind::Image))?);
+    keep.extend(shapes::shape_ops(doc, page, &indexes(ObjectKind::Shape))?);
     // Added content owns its stream: everything that stream paints is the item.
     let added: Vec<_> = crate::list_added(doc).into_iter().filter(|a| a.page == page).collect();
     let owned = indexes(ObjectKind::Added)
@@ -91,7 +101,7 @@ pub fn copy_objects(doc: &Document, page: usize, targets: &[ObjectTarget]) -> Re
     let p = pdfcraft_model::pages(doc).into_iter().nth(page).ok_or(EditError::NoSuchPage(page))?;
     let res = p.dict.get(b"Resources").map(|r| doc.resolve(r)).and_then(|r| r.as_dict().cloned()).unwrap_or_default();
     let shows = crate::text::show_starts(doc, &ops, &res)?;
-    let drawn = replay(&ops, &keep, &shows)?;
+    let drawn = replay(&ops, &keep, &shows, wants(true))?;
     let rect = objects.iter().map(|o| o.rect).reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]).unwrap_or_default();
     Ok(CopiedObjects { resources: used_resources(doc, &res, &drawn), content: serialize_ops(&drawn), rect, objects })
 }
@@ -102,26 +112,34 @@ fn paints(op: &Op) -> bool {
 }
 
 /// The page's operators up to the last of `keep`, painting only `keep` (see the module docs).
-/// `shows`: where each text-showing operator starts ([`crate::text::show_starts`]).
-fn replay(ops: &[Op], keep: &BTreeSet<usize>, shows: &HashMap<usize, (Matrix, i64)>) -> Result<Vec<Op>, EditError> {
+/// `shows`: where each text-showing operator starts ([`crate::text::show_starts`]). `tidy` (PdfCraft JA, for a copy with
+/// shapes in it) leaves out each `q` … `Q` nothing is painted in: one from a drawing would carry the state of every line.
+fn replay(ops: &[Op], keep: &BTreeSet<usize>, shows: &HashMap<usize, (Matrix, i64)>, tidy: bool) -> Result<Vec<Op>, EditError> {
     let Some(&last) = keep.last() else { return Err(EditError::Invalid("the selected objects draw nothing to copy".into())) };
     let mut out = Vec::new();
     let (mut depth, mut in_text) = (0usize, false);
     let (mut path, mut clips) = (Vec::new(), false);
+    // PdfCraft JA: where each open `q` was written and how much was painted by then.
+    let (mut opened, mut painted) = (Vec::new(), 0usize);
     for (i, op) in ops.iter().enumerate().take(last.saturating_add(1)) {
         let kept = keep.contains(&i);
+        painted = painted.saturating_add(usize::from(kept));
         match op.op.as_slice() {
             b"q" => {
                 if depth >= MAX_NESTING {
                     return Err(EditError::Invalid("the page graphics state is nested too deeply".into()));
                 }
                 depth += 1;
+                opened.push((out.len(), painted, in_text));
                 out.push(op.clone());
             }
             // An unmatched `Q` restores nothing; the renderer ignores it too.
             b"Q" if depth > 0 => {
                 depth -= 1;
-                out.push(op.clone());
+                match opened.pop() {
+                    Some((from, before, text)) if tidy && before == painted && text == in_text => out.truncate(from),
+                    _ => out.push(op.clone()),
+                }
             }
             b"BT" if !in_text => {
                 in_text = true;

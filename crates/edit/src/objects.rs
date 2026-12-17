@@ -11,11 +11,16 @@ use crate::{Content, EditError};
 
 mod clip;
 pub use clip::{CopiedObjects, copy_objects, paste_objects};
+mod shapes;
+pub use shapes::{PageShape, delete_shapes, page_shapes, shape_at};
 
 pub const MAX_MOVE_OBJECTS: usize = 1_000;
 const MAX_PAGE_OBJECTS: usize = 10_000;
 const MAX_COORDINATE: f64 = 1e9;
 const MAX_CONTENT_BYTES: usize = 128 * 1024 * 1024;
+/// PdfCraft JA: the operators a page may draw its lines and areas with, counted apart from the others: a CAD drawing has
+/// hundreds of thousands, which cost the inventories next to nothing.
+const MAX_DRAWING_OPERATIONS: usize = 4_000_000;
 
 /// The source inventory of an editable item. Indexes are zero-based within that inventory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -23,6 +28,8 @@ pub enum ObjectKind {
     Added,
     Text,
     Image,
+    /// PdfCraft JA: a path the page paints itself ([`page_shapes`]). [`editable_objects`] doesn't list these.
+    Shape,
 }
 
 impl ObjectKind {
@@ -31,6 +38,7 @@ impl ObjectKind {
             Self::Added => "added",
             Self::Text => "text",
             Self::Image => "image",
+            Self::Shape => "shape",
         }
     }
 }
@@ -111,11 +119,17 @@ pub fn move_objects(doc: &mut Document, page: usize, targets: &[ObjectTarget], o
     if !offset.iter().all(|v| v.is_finite() && v.abs() <= MAX_COORDINATE) || offset == [0.0, 0.0] {
         return Err(EditError::Invalid("the move must be finite and non-zero".into()));
     }
-    let inventory: BTreeMap<_, _> = editable_objects(doc, page)?.into_iter().map(|o| (o.target, o)).collect();
+    // PdfCraft JA: shapes have an inventory of their own, checked as they are moved.
+    let others = targets.iter().any(|t| t.kind != ObjectKind::Shape);
+    let objects = if others { editable_objects(doc, page)? } else { Vec::new() };
+    let inventory: BTreeMap<_, _> = objects.into_iter().map(|o| (o.target, o)).collect();
     let mut unique = BTreeSet::new();
     for target in targets {
         if !unique.insert(*target) {
             return Err(EditError::Invalid("an object was selected more than once".into()));
+        }
+        if target.kind == ObjectKind::Shape {
+            continue;
         }
         let object =
             inventory.get(target).ok_or_else(|| EditError::Invalid("a selected object no longer exists; select the objects again".into()))?;
@@ -129,9 +143,12 @@ pub fn move_objects(doc: &mut Document, page: usize, targets: &[ObjectTarget], o
     crate::text::translate_blocks(&mut work, page, &indexes(ObjectKind::Text), offset)?;
     crate::images::translate_images(&mut work, page, &indexes(ObjectKind::Image), offset)?;
     translate_added(&mut work, page, &indexes(ObjectKind::Added), offset)?;
+    shapes::translate_shapes(&mut work, page, &indexes(ObjectKind::Shape), offset)?;
     // Placement operators add to size/depth/work budgets, and moving paragraphs can change
     // their grouping. Keep the resulting inventory usable; refuse before swapping otherwise.
-    editable_objects(&work, page)?;
+    if others {
+        editable_objects(&work, page)?;
+    }
     *doc = work;
     Ok(())
 }
@@ -312,6 +329,7 @@ fn checked_streams(doc: &Document, page: usize) -> Result<Vec<ContentStream>, Ed
     let mut decode = DecodeBudget::new(usize::MAX, 0);
     let mut depth = 0usize;
     let mut operations = 0usize;
+    let mut drawing = 0usize;
     let mut streams = Vec::with_capacity(contents.len());
     for object in contents {
         let resolved = doc.resolve(&object);
@@ -327,8 +345,10 @@ fn checked_streams(doc: &Document, page: usize) -> Result<Vec<ContentStream>, Ed
         remaining =
             remaining.checked_sub(bytes.len()).ok_or_else(|| EditError::Invalid("the page content is too large for group selection".into()))?;
         let parsed = pdfcraft_content::parse(&bytes);
-        operations = operations.saturating_add(parsed.ops.len());
-        if operations > 100_000 {
+        let shapes = parsed.ops.iter().filter(|op| shapes::draws_only_shapes(op)).count();
+        drawing = drawing.saturating_add(shapes);
+        operations = operations.saturating_add(parsed.ops.len().saturating_sub(shapes));
+        if operations > 100_000 || drawing > MAX_DRAWING_OPERATIONS {
             return Err(EditError::Invalid("this page has too many content operations for group selection".into()));
         }
         for op in parsed.ops {

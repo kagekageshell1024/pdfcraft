@@ -501,7 +501,11 @@ impl Automation {
                 // (v4) drivers print them as they are.
                 let flatten = job.printer.as_deref().is_some_and(spool::gdi_driver);
                 let bytes = pdfcraft_engine::spooler::spooler_copy(bytes, &mut job, flatten);
-                out["job"] = json!(spool::submit(&bytes, &job).map_err(|e| failed(e.to_string()))?);
+                let sent = pdfcraft_engine::print_retry::send(bytes, &mut |b| spool::submit(b, &job).map_err(|e| e.to_string())).map_err(failed)?;
+                out["job"] = json!(sent.message);
+                if sent.as_pictures {
+                    out["as_pictures"] = json!(true);
+                }
             }
         }
         Ok(out)

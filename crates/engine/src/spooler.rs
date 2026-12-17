@@ -121,11 +121,21 @@ pub fn tiled(bytes: Arc<Vec<u8>>) -> Option<Vec<u8>> {
 /// A page whose picture can't be rendered keeps its vectors, as does one whose picture would take
 /// the pictures past 512 MB encoded.
 pub fn flattened(bytes: Arc<Vec<u8>>, dpi: f64) -> Option<Vec<u8>> {
+    drawn_as_pictures(bytes, dpi, false)
+}
+
+/// PdfCraft JA: [`flattened`], with `every_page` for the pages without transparency too
+/// ([`crate::print_retry`]).
+pub(crate) fn drawn_as_pictures(bytes: Arc<Vec<u8>>, dpi: f64, every_page: bool) -> Option<Vec<u8>> {
     guard(|| {
         let mut doc = pdfcraft_cos::Document::open(bytes.clone()).ok()?;
         let pages = pdfcraft_model::pages(&doc);
-        let transparent: Vec<usize> =
-            pages.iter().enumerate().filter(|(_, p)| pdfcraft_preflight::page_uses_transparency(&doc, &p.dict)).map(|(i, _)| i).collect();
+        let transparent: Vec<usize> = pages
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| every_page || pdfcraft_preflight::page_uses_transparency(&doc, &p.dict))
+            .map(|(i, _)| i)
+            .collect();
         if transparent.is_empty() {
             return None;
         }

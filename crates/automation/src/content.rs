@@ -400,6 +400,8 @@ impl Automation {
                 Some("added") => ObjectKind::Added,
                 Some("text") => ObjectKind::Text,
                 Some("image") => ObjectKind::Image,
+                // PdfCraft JA: the page's own shapes, numbered in drawing order; object_list doesn't list them.
+                Some("shape") => ObjectKind::Shape,
                 _ => return Err(bad("object kind must be added, text or image (see object_list)")),
             };
             let index = row

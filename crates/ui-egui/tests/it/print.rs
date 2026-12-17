@@ -283,6 +283,31 @@ fn record_spooler(h: &mut Rig) -> Arc<Mutex<Vec<spool::Job>>> {
     jobs
 }
 
+/// PdfCraft JA: a job Windows can't convert for the printer goes again as pictures, and the notice says so.
+#[test]
+fn a_job_windows_cannot_convert_goes_again_as_pictures() {
+    let mut h = harness();
+    let tries: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
+    let sent = tries.clone();
+    h.state_mut().spooler = Some(Arc::new(move |pdf: &[u8], _job: &spool::Job| {
+        let mut sent = sent.lock().unwrap();
+        sent.push(pdf.to_vec());
+        if sent.len() == 1 { Err("Render error: No such interface supported".to_string()) } else { Ok("spooled 1 sheet(s)".to_string()) }
+    }));
+    list_printers(&mut h, &["Test_Queue"]);
+    h.open();
+    h.settle();
+    h.pick(Some("Test_Queue"));
+    h.settle();
+    h.ok();
+    h.run_print();
+    h.run_steps(3);
+    let tries = tries.lock().unwrap();
+    assert_eq!(tries.len(), 2, "sent once more");
+    assert!(tries[1].starts_with(b"%PDF") && tries[0] != tries[1], "the second try is another copy");
+    assert!(h.query_all_by_label_contains("the pages went as pictures").next().is_some(), "the notice says so");
+}
+
 /// A printer list of the named printers, the first the default, with no papers of their own.
 fn list_printers(h: &mut Rig, names: &[&str]) {
     let listed: Vec<spool::Printer> = names.iter().enumerate().map(|(i, n)| printer(n, i == 0)).collect();
