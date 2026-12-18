@@ -100,6 +100,9 @@ pub use place::{add_type3_fonts, stamp, stamp_with_fonts, undrawable_message};
 
 #[cfg(test)]
 mod find_replace_rows_tests;
+// PdfCraft JA
+#[cfg(test)]
+mod heading_width_tests;
 #[cfg(test)]
 mod marked_isolation_tests;
 #[cfg(test)]

@@ -39,6 +39,8 @@ mod editor;
 mod fallback;
 pub mod forms;
 mod interp;
+// PdfCraft JA: Mincho named in Shift-JIS.
+mod japanese_names;
 mod lines;
 mod rewrite;
 

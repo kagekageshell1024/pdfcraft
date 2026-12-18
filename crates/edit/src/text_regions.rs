@@ -8,6 +8,9 @@ use super::{
     type3_faces, type3_glyph, union, word_lines, write_type3_glyphs,
 };
 
+// PdfCraft JA: a source line's width to the end of its glyphs.
+#[path = "text_regions/drawn_width.rs"]
+mod drawn_width;
 #[path = "text_regions/grouping.rs"]
 mod grouping;
 #[path = "text_regions/ocr_words.rs"]

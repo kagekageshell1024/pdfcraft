@@ -208,6 +208,10 @@ pub fn strip_subset_tag(name: &str) -> &str {
 }
 
 pub(crate) fn source_family(base_font: &str) -> crate::added::Family {
+    // PdfCraft JA: 明朝 written in Shift-JIS has no `mincho` to find.
+    if super::japanese_names::names_mincho(base_font) {
+        return crate::added::Family::Times;
+    }
     let name = base_font.to_ascii_lowercase();
     if ["courier", "mono", "consolas", "menlo", "monaco", "lucida console"].iter().any(|s| name.contains(s)) {
         crate::added::Family::Courier
