@@ -1572,6 +1572,15 @@ fn draw_free_text(context: &AppearanceContext<'_>, mut drawing: AppearanceDrawin
     }
     let text = d.get(b"Contents").and_then(|o| o.as_string()).map(PdfString::to_text).unwrap_or_default();
     let pad = 2.0 + bw;
+    // PdfCraft JA: a callout added to a turned page has its lines laid out upright as displayed, in
+    // the text box turned back (its leader line and box were drawn above in user-space axes).
+    let callout_turn = if d.contains(b"CL") { text_turn(d) } else { 0 };
+    if callout_turn != 0 {
+        let m = pdfcraft_model::view_matrix_for(callout_turn, rect);
+        c.push_str(&format!("q {} {} {} {} {} {} cm\n", n(m[0]), n(m[1]), n(m[2]), n(m[3]), n(m[4]), n(m[5])));
+        let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
+        rect = if matches!(callout_turn, 90 | 270) { [0.0, 0.0, h, w] } else { [0.0, 0.0, w, h] };
+    }
     let width = (rect[2] - rect[0] - 2.0 * pad).max(1.0);
     // In an oval or a circle the lines are centred in the text box, up and down too.
     let round = shape != crate::BorderShape::Rectangle;
@@ -1617,7 +1626,7 @@ fn draw_free_text(context: &AppearanceContext<'_>, mut drawing: AppearanceDrawin
         shaped.show_line(&mut out, pieces, x, y, size, crate::text_style::resource_name(face), win_ansi, |s| face.text_width(s, size), &mut current);
         y -= size * 1.2;
     }
-    out.extend_from_slice(b"ET\n");
+    out.extend_from_slice(if callout_turn != 0 { b"ET\nQ\n".as_slice() } else { b"ET\n".as_slice() });
     res.set(b"Font".to_vec(), Object::Dict(fonts));
     let mut stream = form(full, &out, res);
     if let Some(m) = matrix {

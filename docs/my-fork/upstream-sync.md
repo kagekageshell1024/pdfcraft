@@ -88,6 +88,10 @@
   （`crates/render/src/raster/bands.rs`、`raster.rs` の `render_page` から呼ぶ）。本家は1ページを1スレッドで描くので、
   帯の画像を順に展開する時間がそのままかかります。段ごとの設定は `InterpreterSettings` の項目を1つずつ写して作るので、
   本家が `InterpreterSettings` に項目を足すと `bands.rs` がコンパイルエラーになります。そのときは足された項目も写してください
+- 回転したページ（`/Rotate`）に足した引き出し線つきテキストの文字を、表示の向きに合わせて描くこと（`/PCTextRotate` を
+  引き出し線つきテキストにも書く。`crates/annot/src/create.rs`、`crates/annot/src/appearance.rs` の `draw_free_text`、
+  `crates/ui-egui/src/tools/comments/composer.rs`、テストは `crates/annot/src/callout_turn_tests.rs`）。本家は
+  「引き出し線つきテキストは回さない」としているので、衝突したらこのフォークの側を残してください。
 - 文字を打ち替えた行の字幅を、行末の位置調整（`TJ` の最後の数値）を除いて測る（`crates/edit/src/text_regions/drawn_width.rs`）。
   本家はペンの最終位置までを行の幅とするので、短い見出しに文字を足すと行全体が細く潰れます
 - シフトJISで書かれた「明朝」のフォント名を明朝体と判定する（`crates/edit/src/text/japanese_names.rs`）

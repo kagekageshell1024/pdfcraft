@@ -6074,5 +6074,9 @@ endstream",
     assert!(doc.repair_log().is_empty(), "{:?}", doc.repair_log());
 }
 
+// PdfCraft JA: callouts on turned pages.
+#[path = "callout_turn_tests.rs"]
+mod callout_turn;
+
 #[path = "tests_japanese.rs"]
 mod japanese;

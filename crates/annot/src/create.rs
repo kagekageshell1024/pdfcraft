@@ -506,12 +506,13 @@ pub fn add_annotation(doc: &mut Document, new: &NewAnnotation, meta: &Meta) -> R
             }
             border(&mut d);
             rich_text(&mut d);
+            // The text is laid out for the page as displayed, like a stamp's label.
+            // PdfCraft JA: a callout's text too (its leader line and box keep user-space axes).
+            let turn = pdfcraft_model::pages(doc).get(new.page).map_or(0, |p| p.rotation(doc));
+            if matches!(turn, 90 | 180 | 270) {
+                d.set(b"PCTextRotate".to_vec(), Object::Int(turn));
+            }
             if !matches!(new.shape, Shape::Callout { .. }) {
-                // The text is laid out for the page as displayed, like a stamp's label.
-                let turn = pdfcraft_model::pages(doc).get(new.page).map_or(0, |p| p.rotation(doc));
-                if matches!(turn, 90 | 180 | 270) {
-                    d.set(b"PCTextRotate".to_vec(), Object::Int(turn));
-                }
                 let rect = fit_thai_ink(rect, turn, &new.contents, size, 2.0 + appearance::border_width(&d));
                 // An oval or a circle goes around the text box, its text wrapped as displayed:
                 // after `/PCTextRotate`, which swaps the box's sides on a quarter-turned page.
