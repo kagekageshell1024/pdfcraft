@@ -66,6 +66,8 @@ mod screen;
 mod hint;
 /// PdfCraft JA patch: small glyphs drawn from their font's own pixel glyphs.
 mod pixel_glyphs;
+/// PdfCraft JA patch: huge stencil masks averaged down before their ink is built.
+mod stencil_shrink;
 
 pub use screen::{ScreenTuning, with_screen_tuning};
 /// PdfCraft patch: exported for its regression test.

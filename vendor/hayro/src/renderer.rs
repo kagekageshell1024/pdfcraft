@@ -2343,6 +2343,18 @@ impl<'a> Device<'a> for Renderer {
                         let paint = &self.replaced(paint, false);
                         match paint {
                             Paint::Color(c) => {
+                                // PdfCraft JA patch: a mask drawn far below its resolution is
+                                // averaged down first (stencil_shrink.rs), so its ink is not
+                                // built at tens of megapixels. Glyph images keep their own rules.
+                                let stencil = if self.in_type3_glyph {
+                                    stencil
+                                } else {
+                                    crate::stencil_shrink::shrink(
+                                        stencil,
+                                        (target_width, target_height),
+                                        &mut transform,
+                                    )
+                                };
                                 let color = c.to_rgba().to_rgba8();
                                 let (rgb_bytes, alpha) = (
                                     stencil

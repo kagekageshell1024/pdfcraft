@@ -11,6 +11,9 @@
 - 写しに加えた変更（図面向けの画面表示、[drawing-display.md](drawing-display.md)）:
   - `vendor/hayro/src/screen.rs`、`vendor/hayro/src/hint.rs`、`vendor/hayro/src/pixel_glyphs.rs`（新しいファイル）
   - `vendor/hayro/src/lib.rs` の `mod screen;`、`mod hint;`、`mod pixel_glyphs;` と `pub use screen::…`
+  - `vendor/hayro/src/stencil_shrink.rs`（新しいファイル）と `lib.rs` の `mod stencil_shrink;`、`renderer.rs` の `draw_image` の
+    `Paint::Color` の先頭の呼び出し。複合機の「コンパクトPDF」のように数千万画素の白黒マスク画像を何枚も重ねたページで、
+    マスクを先に整数分の1へ平均してから色を付けます（本家は元の大きさのまま色の画像を作るので、1ページに数秒かかります）
   - `vendor/hayro/src/renderer.rs` の `PdfCraft JA patch` と書いた9か所（`set_stroke_properties` の2か所、`stroke_path` の2か所、
     `fill_path` の1か所、`draw_rect` の1か所、`fill_glyph` の3か所）
   - `vendor/vello_cpu/src/coverage.rs`（新しいファイル）と、`vendor/vello_cpu/src/lib.rs`・`src/dispatch/single_threaded.rs` の
