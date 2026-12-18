@@ -12,7 +12,7 @@ const LOST: char = char::REPLACEMENT_CHARACTER;
 /// 明朝 is the bytes 96 BE 92 A9: four lost in a row. A kanji beside it adds a letter after a lost one, or two more
 /// lost ones, so exactly four are asked for: 丸ｺﾞｼｯｸ (seven) and 正楷書体 (eight) are no Mincho, and ゴシック has no
 /// two together.
-pub(super) fn names_mincho(base_font: &str) -> bool {
+pub fn names_mincho(base_font: &str) -> bool {
     let mut run = 0_usize;
     for c in base_font.chars().chain(std::iter::once(' ')) {
         if c == LOST {

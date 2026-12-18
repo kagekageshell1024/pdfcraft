@@ -35,12 +35,15 @@ mod containers;
 mod row_style;
 
 mod blocks;
+// PdfCraft JA: a run's box when its `TJ` closes with an adjustment.
+mod closing_gap;
 mod editor;
 mod fallback;
 pub mod forms;
 mod interp;
 // PdfCraft JA: Mincho named in Shift-JIS.
 mod japanese_names;
+pub use japanese_names::names_mincho;
 mod lines;
 mod rewrite;
 

@@ -809,6 +809,8 @@ fn show_text(op: &Op, i: usize, state: &mut TextRunState<'_>) -> Result<(), Edit
     let mut text = String::new();
     let mut decodable = true;
     let mut x_text = 0.0;
+    // PdfCraft JA: where the pen is after the last glyph.
+    let mut glyphs_end = 0.0;
     // Vertical text (§9.4.4): the pen moves along y instead, and each glyph is centred
     // on it horizontally; `half` is half the widest glyph.
     let vertical = ts.vertical;
@@ -874,6 +876,7 @@ fn show_text(op: &Op, i: usize, state: &mut TextRunState<'_>) -> Result<(), Edit
                     in_word = !blank;
                     let w = m.width(code) * ts.size + ts.char_spacing + if m.is_space(code, len) { ts.word_spacing } else { 0.0 };
                     x_text += w * ts.scale;
+                    glyphs_end = x_text;
                 }
             }
             other => {
@@ -920,7 +923,8 @@ fn show_text(op: &Op, i: usize, state: &mut TextRunState<'_>) -> Result<(), Edit
             trm0.apply(b, ts.rise + m.ascent * ts.size),
         ],
     };
-    let corners = span(0.0, if vertical.is_some() { y_text } else { x_text });
+    // PdfCraft JA: an adjustment that closes the array by taking the pen back draws nothing.
+    let corners = span(0.0, if vertical.is_some() { y_text } else { super::closing_gap::box_end(glyphs_end, x_text) });
     let rect = corners.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]);
     // The same corners along and across the baseline: the run's own box, not its
     // upright bounding box turned (which is wider by the box's height on a slant).
