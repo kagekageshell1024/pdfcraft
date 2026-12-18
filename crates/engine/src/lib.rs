@@ -130,6 +130,9 @@ pub use pdfcraft_xfa::Report as XfaLayout;
 pub use object_clip::{ObjectClip, ObjectClipboard};
 pub use pdfcraft_edit::{EditableObject, MAX_MOVE_OBJECTS, ObjectKind, ObjectTarget, PageShape, shape_at};
 
+// PdfCraft JA: Mincho named in Shift-JIS, for the faces shown while typing.
+pub use pdfcraft_edit::text::names_mincho;
+
 pub use pdfcraft_fonts::{MAX_SIGNATURE_CHARS, ScriptOutline, script_missing, script_outline, undrawable_message};
 
 /// Comment geometry helpers (text-box line breaking) for frontends.

@@ -118,6 +118,8 @@ fn face_style(name: &str) -> (bool, bool) {
     let lower = name.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
     let serif = has(&["mincho", "明朝", "ryumin", "serif", "times", "roman", "century", "cambria", "georgia", "garamond", "palatino"]);
+    // 明朝 written in Shift-JIS, as Windows names ＭＳ 明朝, reads as letters lost.
+    let serif = serif || pdfcraft_engine::names_mincho(name);
     (serif && !has(&["sans"]), has(&["bold", "black", "heavy", "demi"]))
 }
 

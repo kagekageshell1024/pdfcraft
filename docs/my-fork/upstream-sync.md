@@ -77,6 +77,13 @@
   （`crates/engine/src/print_retry.rs`、`crates/engine/src/spooler.rs` の `drawn_as_pictures`）
 - 選択中のオブジェクトの縁取りをページの上に描く（`crates/ui-egui/src/tools/object_ui.rs` の `object_controls`）。
   本家は大きさゼロの場所に描くので何も表示されません。図形は太めの破線で示します（`object_ui/shapes.rs` の `selected_outlines`）
+- 文字の並び（`TJ`）の最後の数値がペンを戻すだけのとき、その並びの枠を最後の文字の終わりまでにする
+  （`crates/edit/src/text/closing_gap.rs`、`interp.rs` の `show_text` から呼ぶ）。本家はペンの位置までを枠とするので、
+  段落の幅が1文字分狭くなり、入力中の表示で各部分の文字が詰まって重なります
+- 入力中の下書きの測定を、測定に時間がかかるページでは入力が止まってから行う
+  （`crates/ui-egui/src/tools/edit_text_ui/draft_pace.rs`、`background.rs` の `prepare` から呼ぶ）。
+  本家は1文字ごとに下書きを文書の写しに書き込んで測るので、中身の大きいページでは1文字ごとに待たされます
+- 入力中の表示でも、シフトJISで書かれた「明朝」を明朝体として扱う（`edit_text_ui/layout.rs` の `face_style`）
 - 文字を打ち替えた行の字幅を、行末の位置調整（`TJ` の最後の数値）を除いて測る（`crates/edit/src/text_regions/drawn_width.rs`）。
   本家はペンの最終位置までを行の幅とするので、短い見出しに文字を足すと行全体が細く潰れます
 - シフトJISで書かれた「明朝」のフォント名を明朝体と判定する（`crates/edit/src/text/japanese_names.rs`）

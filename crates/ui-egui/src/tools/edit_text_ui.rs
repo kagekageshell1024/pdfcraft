@@ -33,6 +33,8 @@ use crate::canvas::{PageGeometry, PageSession, PageXform};
 // leave with the old overlay (pdf-edit-w9's rewrite takes theme roles instead).
 mod background;
 mod draft;
+// PdfCraft JA: when a typed draft is measured.
+mod draft_pace;
 mod image;
 mod layout;
 

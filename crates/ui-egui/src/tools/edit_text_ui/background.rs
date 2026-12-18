@@ -30,6 +30,8 @@ pub(crate) struct TextBackground {
     shown: Option<CachedTexture>,
     draft_key: Option<(String, pdfcraft_engine::BlockStyle)>,
     draft_rect: Option<[f64; 4]>,
+    /// PdfCraft JA: when the draft is next measured.
+    pace: super::draft_pace::DraftPace,
     /// How the open paragraph looked in its editor last frame.
     look: Option<EditorLook>,
     /// An applied paragraph's last look. The page raster still has the old text until the page
@@ -114,8 +116,15 @@ impl TextBackground {
         if let Some(ed) = editor {
             let draft_key = (ed.text.clone(), ed.style());
             if self.draft_key.as_ref() != Some(&draft_key) {
-                self.draft_rect = doc.text_edit_layout(ed.page, ed.block, &ed.text, &draft_key.1).ok().and_then(|layout| layout.draft_rect);
-                self.draft_key = Some(draft_key);
+                // PdfCraft JA: a page that measures slowly is measured once the typing pauses, not at every key.
+                if let Some(left) = self.pace.wait(&draft_key.0, ctx.input(|i| i.time)) {
+                    ctx.request_repaint_after(left);
+                } else {
+                    let started = web_time::Instant::now();
+                    self.draft_rect = doc.text_edit_layout(ed.page, ed.block, &ed.text, &draft_key.1).ok().and_then(|layout| layout.draft_rect);
+                    self.pace.measured(started.elapsed().as_secs_f64());
+                    self.draft_key = Some(draft_key);
+                }
             }
         }
         let (Some(key), Some(renderer)) = (self.key, self.renderer.as_ref()) else { return };
