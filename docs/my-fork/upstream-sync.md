@@ -84,6 +84,10 @@
   （`crates/ui-egui/src/tools/edit_text_ui/draft_pace.rs`、`background.rs` の `prepare` から呼ぶ）。
   本家は1文字ごとに下書きを文書の写しに書き込んで測るので、中身の大きいページでは1文字ごとに待たされます
 - 入力中の表示でも、シフトJISで書かれた「明朝」を明朝体として扱う（`edit_text_ui/layout.rs` の `face_style`）
+- 画像が縦に積み重なったページ（帯に分けて保存されたスキャン）を、段に分けて複数スレッドで同時に描く
+  （`crates/render/src/raster/bands.rs`、`raster.rs` の `render_page` から呼ぶ）。本家は1ページを1スレッドで描くので、
+  帯の画像を順に展開する時間がそのままかかります。段ごとの設定は `InterpreterSettings` の項目を1つずつ写して作るので、
+  本家が `InterpreterSettings` に項目を足すと `bands.rs` がコンパイルエラーになります。そのときは足された項目も写してください
 - 文字を打ち替えた行の字幅を、行末の位置調整（`TJ` の最後の数値）を除いて測る（`crates/edit/src/text_regions/drawn_width.rs`）。
   本家はペンの最終位置までを行の幅とするので、短い見出しに文字を足すと行全体が細く潰れます
 - シフトJISで書かれた「明朝」のフォント名を明朝体と判定する（`crates/edit/src/text/japanese_names.rs`）
