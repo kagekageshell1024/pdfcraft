@@ -17,7 +17,8 @@ pub(super) fn drawn_width(line: &TextLine) -> f64 {
         return boxed;
     }
     let inked = end - line.rect[0];
-    // The spacing after the last glyph is the pen's too, and it is in the width the box is compared with.
-    let slack = line.origin.state.char_spacing.abs() * super::grouping::across(line) + line.size * 0.01;
+    // The spacing after the last glyph is the pen's too, and it is in the width the box is compared with. `Tz` scales it.
+    let state = &line.origin.state;
+    let slack = (state.char_spacing * state.scale).abs() * super::grouping::across(line) + line.size * 0.01;
     if inked > 0.0 && (inked - boxed).abs() > slack { inked } else { boxed }
 }
