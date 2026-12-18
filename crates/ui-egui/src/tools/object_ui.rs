@@ -482,13 +482,24 @@ pub(crate) fn object_controls(
         let rects: Vec<Rect> = s.selected.iter().map(|o| screen(&xf, info, page, o)).collect();
         // PdfCraft JA: a shape shows its own outline, not the box round it.
         let own = |o: &EditableObject| shapes::outline(body, s, &xf, info, page, o, offset);
-        let shown: Vec<BezPath> =
-            s.selected.iter().zip(&rects).map(|(o, r)| own(o).unwrap_or_else(|| outline_path(body, r.translate(offset)))).collect();
-        SelectionOutline::solid(tl!("Selected object"), &shown).color(accent_ink(ui, 1.0)).show(ui);
-        if rects.len() > 1 {
+        // PdfCraft JA: the outlines are shown over the pages. Laid out in the flow they have no size, so nothing of them
+        // was painted: a selected line of a drawing looked as if the click had done nothing.
+        let (mut boxes, mut drawn) = (Vec::new(), Vec::new());
+        for (o, r) in s.selected.iter().zip(&rects) {
+            match own(o) {
+                Some(path) => drawn.push(path),
+                None => boxes.push(outline_path(body, r.translate(offset))),
+            }
+        }
+        if !boxes.is_empty() {
+            SelectionOutline::solid(tl!("Selected object"), &boxes).color(accent_ink(ui, 1.0)).show_at(ui, body.rect);
+        }
+        shapes::selected_outlines(ui, body, &drawn);
+        // A frame round a single shape too: the dashes on a short hairline are easy to miss.
+        if rects.len() > 1 || !drawn.is_empty() {
             let union = rects.iter().fold(Rect::NOTHING, |u, r| u.union(*r)).translate(offset).expand(4.0);
             let group = [outline_path(body, union)];
-            SelectionOutline::faint(tl!("Selected objects"), &group).color(accent_ink(ui, 1.0)).show(ui);
+            SelectionOutline::faint(tl!("Selected objects"), &group).color(accent_ink(ui, 1.0)).show_at(ui, body.rect);
         }
     }
     None

@@ -75,6 +75,11 @@
   `crates/ui-egui/src/tools/edit_text_ui/layout.rs` の `own_faces`）
 - Windows が「インターフェイスがサポートされていません」と答えた印刷を、ページを画像にして送り直す
   （`crates/engine/src/print_retry.rs`、`crates/engine/src/spooler.rs` の `drawn_as_pictures`）
+- 選択中のオブジェクトの縁取りをページの上に描く（`crates/ui-egui/src/tools/object_ui.rs` の `object_controls`）。
+  本家は大きさゼロの場所に描くので何も表示されません。図形は太めの破線で示します（`object_ui/shapes.rs` の `selected_outlines`）
+- 文字を打ち替えた行の字幅を、行末の位置調整（`TJ` の最後の数値）を除いて測る（`crates/edit/src/text_regions/drawn_width.rs`）。
+  本家はペンの最終位置までを行の幅とするので、短い見出しに文字を足すと行全体が細く潰れます
+- シフトJISで書かれた「明朝」のフォント名を明朝体と判定する（`crates/edit/src/text/japanese_names.rs`）
 - 「PDFを編集」の間、ページの画像一覧と入力用フォントを文書が変わるまで使い回す（`crates/engine/src/page_reads.rs`。
   `Document::page_images` と `text_editor_fonts` がこれを通る）。本家は画面を描くたびに読み直すので、
   図面のように中身の多いページでは操作のたびに 0.3 秒ほど待たされます

@@ -101,6 +101,16 @@ fn path(body: &PageBody<'_>, lines: &[Vec<Pos2>], offset: Vec2) -> Option<BezPat
     (!path.elements().is_empty()).then_some(path)
 }
 
+/// The outlines of the selected shapes over the pages: dashed and of medium width in the accent colour. A thin line of
+/// the outline's own lies hidden on a hairline of a drawing.
+pub(super) fn selected_outlines(ui: &mut Ui, body: &PageBody<'_>, paths: &[BezPath]) {
+    if paths.is_empty() {
+        return;
+    }
+    let label = if crate::i18n::current().code() == "ja" { "選択中の図形" } else { "Selected shapes" };
+    SelectionOutline::dashed(label, paths).color(accent_ink(ui, 1.0)).show_at(ui, body.rect);
+}
+
 /// Where a press takes hold of the selected `object` when it is a shape: its line, and its inside when that is painted. Its
 /// box would hold every press on what a frame or a slanting line goes round.
 pub(super) fn hit_shape(objects: &ObjectSelection, xf: &PageXform, info: &DocInfo, page: usize, object: &EditableObject) -> Option<HitShape> {
