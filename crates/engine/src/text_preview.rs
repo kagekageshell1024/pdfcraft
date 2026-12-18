@@ -122,7 +122,8 @@ impl Document {
     /// Embedded source faces for a text editor, bounded and validated as sfnt programs.
     /// This is read-only; no source font is installed or exported.
     pub fn text_editor_fonts(&self, page: usize) -> Vec<pdfcraft_edit::text::TextEditorFont> {
-        self.editor.as_ref().and_then(|e| pdfcraft_edit::text::text_editor_fonts(&e.cos, page).ok()).unwrap_or_default()
+        // PdfCraft JA: read once per document state ([`Self::text_editor_fonts_kept`] shares the list).
+        self.text_editor_fonts_kept(page).as_ref().clone()
     }
 
     /// Preparing the background never changes working bytes, dirty state or undo history.

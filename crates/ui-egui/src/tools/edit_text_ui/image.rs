@@ -241,7 +241,8 @@ pub(crate) fn picture_controls(
     let mut edit = None;
     for placed in body.pages.iter().filter(|placed| placed.rect.intersects(geo.viewport)) {
         let xf = geo.xform_of(placed);
-        let images = doc.page_images(placed.page);
+        // PdfCraft JA: the list the engine keeps; a copy of it on every pass costs on a page of thousands of pictures.
+        let images = doc.page_images_kept(placed.page);
         let selection = session.image_selection.as_ref().filter(|s| s.page == placed.page && s.index < images.len());
         let selected = selection.map(|s| s.index);
         let moving = selection.is_some_and(ImageSelection::gesturing);
@@ -629,7 +630,7 @@ pub(crate) fn picture_parts(
         return Vec::new();
     }
     let selected = selection.map(|s| s.index);
-    doc.page_images(page)
+    doc.page_images_kept(page)
         .iter()
         .enumerate()
         .filter_map(|(index, image)| {

@@ -86,7 +86,9 @@ pub(crate) fn editor_fill(text: Color32) -> Color32 {
 /// PdfCraft JA: the app's own document faces end each chain, so a typed character none of the page's subsets has shows as
 /// Apply will draw it. A document face is drawn without the interface family, which left Japanese as empty boxes.
 pub(crate) fn source_faces(cx: &impl FacesCx, doc: &pdfcraft_engine::Document, page: usize) -> BTreeMap<String, FontRef> {
-    let programs: Vec<_> = doc.text_editor_fonts(page).into_iter().filter(|font| !font.choice_only).collect();
+    // PdfCraft JA: the list the engine keeps; asking anew decoded every font of the page on each pass while typing.
+    let kept = doc.text_editor_fonts_kept(page);
+    let programs: Vec<_> = kept.iter().filter(|font| !font.choice_only).collect();
     // Each program's face key, its resource and its document-face key.
     let keys: Vec<(String, &str, String)> = programs
         .iter()

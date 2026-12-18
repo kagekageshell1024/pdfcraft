@@ -284,11 +284,12 @@ fn format_section(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> bool {
         app.views
             .get(view)
             .and_then(|v| app.session.get(v.id))
-            .map(|d| d.text_editor_fonts(page))
+            // PdfCraft JA: the list the engine keeps, not one read anew on each pass.
+            .map(|d| d.text_editor_fonts_kept(page))
             .unwrap_or_default()
-            .into_iter()
+            .iter()
             .filter(|f| include_choice_only || !f.choice_only)
-            .map(|f| (f.resource, f.face))
+            .map(|f| (f.resource.clone(), f.face.clone()))
             .collect()
     };
     // Editing a paragraph of existing text: its formatting, applied as it changes.

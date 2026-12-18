@@ -82,6 +82,8 @@ pub struct Document {
     pub edit_notices: Vec<EditNotice>,
     /// Which parts of pictures with transparency show, for picking them ([`Document::image_shows_at`]).
     pub(crate) alpha: crate::image_alpha::AlphaCache,
+    /// PdfCraft JA: the pictures and typing fonts of the pages Edit a PDF shows, kept until the document changes.
+    pub(crate) page_reads: crate::page_reads::PageReads,
 }
 
 /// Something the last successful edit did that the user should hear about, never left silent
@@ -329,7 +331,8 @@ impl Document {
 
     /// Edit a PDF: the images `page` draws (0-based).
     pub fn page_images(&self, page: usize) -> Vec<pdfcraft_edit::PageImage> {
-        self.editor.as_ref().and_then(|e| pdfcraft_edit::page_images(&e.cos, page).ok()).unwrap_or_default()
+        // PdfCraft JA: read once per document state; the interface asks on every pass.
+        self.page_images_kept(page).as_ref().clone()
     }
 
     /// Mixed editable objects on one page. Source inventories are zero-based and added items

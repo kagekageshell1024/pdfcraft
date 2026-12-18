@@ -49,6 +49,7 @@ mod open;
 pub mod open_parameters;
 pub mod optimizer;
 mod page_filter;
+mod page_reads;
 mod pictures;
 pub mod print_raster;
 pub mod print_retry;

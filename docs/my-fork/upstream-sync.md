@@ -75,6 +75,9 @@
   `crates/ui-egui/src/tools/edit_text_ui/layout.rs` の `own_faces`）
 - Windows が「インターフェイスがサポートされていません」と答えた印刷を、ページを画像にして送り直す
   （`crates/engine/src/print_retry.rs`、`crates/engine/src/spooler.rs` の `drawn_as_pictures`）
+- 「PDFを編集」の間、ページの画像一覧と入力用フォントを文書が変わるまで使い回す（`crates/engine/src/page_reads.rs`。
+  `Document::page_images` と `text_editor_fonts` がこれを通る）。本家は画面を描くたびに読み直すので、
+  図面のように中身の多いページでは操作のたびに 0.3 秒ほど待たされます
 - 操作まわりの直し（どれも `crates/ui-egui/src/` の `PdfCraft JA` と書いた部分）:
   - 検索バーの上下ボタンと F3・Ctrl+G（`commands.rs` の `find.next`・`find.previous`）
   - 文書にヘッダーとフッターが1つだけのとき、「更新」は全ページを対象にする（`dialogs/marks_ui.rs` の `reach_every_page`）。
