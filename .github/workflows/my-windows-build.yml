@@ -56,7 +56,8 @@ jobs:
           # 翻訳が無いと英語だけになるので、無ければビルドを止める
           $env:CRAFT_I18N_DIR = "$env:GITHUB_WORKSPACE\craft-i18n"
           $env:CRAFT_I18N_REQUIRED = "1"
-          cargo build --release -p pdfcraft
+          # pdfcraft-cli は、不具合を手元で再現して確かめるためのコマンド版
+          cargo build --release -p pdfcraft -p pdfcraft-cli
 
       - name: exeの名前を pdfcraftJA.exe にする
         shell: pwsh
@@ -68,4 +69,11 @@ jobs:
         with:
           name: pdfcraftJA
           path: target/release/pdfcraftJA.exe
+          retention-days: 30
+
+      - name: 検査用のコマンド版を保存
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdfcraft-cli
+          path: target/release/pdfcraft-cli.exe
           retention-days: 30
