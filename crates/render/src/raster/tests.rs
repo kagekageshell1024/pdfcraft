@@ -9939,6 +9939,9 @@ mod type3_proc_cache;
 // hayro-interpret patch 91).
 mod failed_image_decodes;
 
+// PdfCraft JA: a large stencil mask is decoded once for the caches that draw it (vendored hayro-interpret `packed_mask`).
+mod shared_stencil_masks;
+
 // A page past its rasterizer coverage leaves the rest out and says so (vendored vello_cpu patch 1).
 mod coverage_budget;
 

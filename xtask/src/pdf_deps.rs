@@ -7,8 +7,7 @@ use std::process::Command;
 use serde_json::Value;
 
 const SHARED_REV: &str = "9888a585552d872ec94734daf064f96a0a25c41e";
-const PACKAGES: &[(&str, &str)] =
-    &[("craft-pdf", "0.1.0"), ("hayro-interpret", "0.7.0"), ("hayro-syntax", "0.7.2"), ("hayro-jbig2", "0.3.0"), ("hayro-cmap", "0.1.0")];
+const PACKAGES: &[(&str, &str)] = &[("craft-pdf", "0.1.0"), ("hayro-syntax", "0.7.2"), ("hayro-jbig2", "0.3.0"), ("hayro-cmap", "0.1.0")];
 
 pub fn run(root: &Path) -> Result<(), String> {
     let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
@@ -21,7 +20,7 @@ pub fn run(root: &Path) -> Result<(), String> {
     }
     let metadata: Value = serde_json::from_slice(&output.stdout).map_err(|e| format!("cargo metadata: {e}"))?;
     validate(root, &metadata)?;
-    println!("PDF reader: craft-pdf and Hayro packages pinned to {SHARED_REV}; local lopdf inspector and hayro renderer retained");
+    println!("PDF reader: craft-pdf and Hayro packages pinned to {SHARED_REV}; local lopdf inspector, hayro renderer and interpreter retained");
     Ok(())
 }
 
@@ -58,6 +57,16 @@ fn validate(root: &Path, metadata: &Value) -> Result<(), String> {
         || renderer.get("manifest_path").and_then(Value::as_str).map(Path::new) != Some(manifest.as_path())
     {
         return Err("hayro: expected the local vendor/hayro renderer at version 0.7.1".into());
+    }
+    // PdfCraft JA: so is the interpreter, a local copy of craft-libs' vendor/hayro-interpret at SHARED_REV that keeps
+    // large stencil masks decoded between renders (docs/my-fork/upstream-sync.md).
+    let interpreter = one_package("hayro-interpret")?;
+    let manifest = root.join("vendor/hayro-interpret/Cargo.toml");
+    if interpreter.get("version").and_then(Value::as_str) != Some("0.7.0")
+        || interpreter.get("source") != Some(&Value::Null)
+        || interpreter.get("manifest_path").and_then(Value::as_str).map(Path::new) != Some(manifest.as_path())
+    {
+        return Err("hayro-interpret: expected the local vendor/hayro-interpret copy at version 0.7.0".into());
     }
     let nodes = metadata.get("resolve").and_then(|r| r.get("nodes")).and_then(Value::as_array).ok_or("cargo metadata has no resolved nodes")?;
     let shared_id = one_package("craft-pdf")?.get("id").and_then(Value::as_str).ok_or("craft-pdf has no package id")?;

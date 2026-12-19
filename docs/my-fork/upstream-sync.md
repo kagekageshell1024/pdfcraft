@@ -41,6 +41,31 @@
    - 描画部のテストは `crates/render/src/lcd_tests.rs` です。
    - 画面側のテストは `crates/ui-egui/src/canvas/sharper_tests.rs` です。
 
+### 読み取り部（hayro-interpret）も写しを使っている
+
+- ページの中身を読む部品は、craft-libs の `vendor/hayro-interpret` を `vendor/hayro-interpret` に写したものです（同じ rev）。
+  写したのは `src/`、`assets/`、`examples/`、`Cargo.toml`、`Cargo.toml.orig`、`LICENSE-*`、`README.md`、`SOURCE.json` で、
+  改行は元のまま（LF）です。Windows で写すと改行が CRLF に変わることがあるので、写したあとに元と同じか確かめます
+  （`git hash-object --no-filters` の値が、craft-libs 側の `git ls-tree` の値と同じになります）。
+- ルートの `Cargo.toml` の `[patch.crates-io]` で `hayro-interpret = { path = "vendor/hayro-interpret" }` にしています。
+  `Cargo.lock` の `hayro-interpret` の項目には `source` の行がありません。
+- 変えたところ（複合機の「コンパクトPDF」を拡大したときの描き直しを速くするため）:
+  - `vendor/hayro-interpret/src/packed_mask.rs`（新しいファイル）と `lib.rs` の `mod packed_mask;`。400万画素以上の白黒マスク画像を、
+    展開したあと1画素1ビットに詰めてメモリに覚えます。置き場はアプリ全体で1つ、上限は256MBで、古く使ったものから捨てます。
+    その文書を描いた読み取り用の覚え書き（`InterpreterCache`）がすべてなくなると、その文書のマスクも消えます。ディスクには書きません。
+  - `cache.rs` の `PdfCraft JA patch` と書いた2か所（`DecodedImageCacheInner::packed_user` と `DecodedImageCache::packed_user`）。
+  - `x_object.rs` の `PdfCraft JA patch` と書いた2か所（`shared_stencil_key` と、`decoded_mask` の先頭の呼び出し）。
+  - 本家は、展開した画像を読み取り用の覚え書きごとに64MBまで覚えます。数千万画素のマスクは1枚でほぼ64MBあるので、
+    1枚入るたびにほかが全部捨てられ、描くたびにページ全体を展開し直していました。
+- 写しに入っている `assets/` のフォント14個と色の定義ファイル1個は、`ATTRIBUTION.toml` に `[[asset]]` として足してあります
+  （`ATTRIBUTION.md` にも同じ行があります）。本家にもともとある `[[bundled]]` の項目はそのままです。
+  本家が勧める「フォントは craft-fonts に置く」からは外れますが、依存ライブラリが組み込んでいたものと同じファイルの写しです。
+- `xtask/src/pdf_deps.rs` は、hayro-interpret がフォークの写しから来ることを確かめるように変えてあります。
+- テスト: `crates/render/src/raster/tests/shared_stencil_masks.rs`（`tests.rs` の `mod shared_stencil_masks;`）。
+- craft-libs の rev が変わったら、新しい rev の `vendor/hayro-interpret` を写し直して、上の `PdfCraft JA patch` を当て直します。
+  `packed_mask.rs` はそのまま戻せます。`assets/` のファイルが変わっていたら、`ATTRIBUTION.toml` の `sha256` を直します。
+  本家の `Cargo.toml` と `Cargo.lock` を取り込むと `hayro-interpret` が git から読む形に戻るので、上の形に直します。
+
 ### ページ一覧の部品（craft-pages）も写しを使っている
 
 - 「ページを整理」と「ページ」パネルのページ一覧の部品は、craft-libs の `crates/pages` を `vendor/craft-pages` に写したものです
