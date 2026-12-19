@@ -2,7 +2,7 @@
 
 use craft::host::queue::Cancel;
 use craft::pages::ui::PlacedPage;
-use craft::ui::primitives::textures::{LoadedPicture, ThumbRender, ThumbRequest, ThumbSource as _};
+use craft::ui::primitives::textures::{LoadFailure, LoadedPicture, ThumbRender, ThumbRequest, ThumbSource as _};
 use egui::{Color32, ColorImage};
 use pdfcraft_render::{LCD_REVERSED_TAG, LCD_TAG, LCD_VERTICAL_TAG};
 
@@ -147,4 +147,33 @@ fn a_screen_picture_is_drawn_at_the_size_the_page_shows() {
     assert_eq!(size(look, 1, &request, 90), [203, painted[0]], "a page shown turned, drawn ahead of showing");
     assert!(long_side(Look::PLAIN, 0, &request) > 203, "a plain look keeps the framework's size");
     assert!(long_side(look, 0, &ThumbRequest::for_cell(400.0, 1.0)) > 300, "another size is drawn as asked");
+}
+
+/// A zoom asks for the page's picture a pass before the source sees the page placed at its new size. That first
+/// request is not fitted to the screen and the fitted one replaces it a pass later; drawn all the same, a page that
+/// takes a second to draw took two for every zoom. Once the fitted request is made the first job gives up, and the
+/// fitted one draws the page at the size it shows.
+#[test]
+fn a_picture_asked_for_before_the_page_was_placed_anew_is_not_drawn_once_the_fitted_one_is_asked_for() {
+    let mut session = pdfcraft_engine::Session::new();
+    let blank = session.create_blank(200.0, 300.0, 1).expect("a blank page");
+    let id = session.open_new("blank.pdf", blank).expect("a document");
+    let placed_tall = |tall: f32| {
+        let scale = f64::from(tall) / 300.0;
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2((200.0 * scale) as f32, tall));
+        [PlacedPage::new(0, rect, scale, (0.0, tall))]
+    };
+    // The page shows 203 pixels tall when a zoom asks for it 521 tall.
+    let (before, after) = (placed_tall(203.0), placed_tall(521.0));
+    let request = ThumbRequest::for_cell(521.0, 1.0);
+    let look = Look { crisp: Crisp::Strong, ..Look::PLAIN };
+    let job = |placed: &[PlacedPage]| {
+        let pages = DocPages::new(&session, id).look(look).on_screen(placed, 1.0);
+        let ThumbRender::Later(job) = pages.render(&0, &request) else { panic!("a render job") };
+        job
+    };
+    let (first, fitted) = (job(&before), job(&after));
+    assert!(matches!(first(&Cancel::new()), Err(LoadFailure::Missing)), "replaced by the fitted request before it drew");
+    let Ok(LoadedPicture::Image(image)) = fitted(&Cancel::new()) else { panic!("a picture") };
+    assert_eq!(image.size[1], 521, "the fitted picture is drawn at the size on screen");
 }

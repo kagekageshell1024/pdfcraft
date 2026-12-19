@@ -141,6 +141,8 @@ pub struct DocPages<'a> {
     /// the pages placed (`on_screen`).
     on_screen: HashMap<usize, Shown>,
     pixels_per_page_point: Option<f64>,
+    /// PdfCraft JA: asked for another pass when a picture is asked for unfitted (`waking`).
+    wake: Option<egui::Context>,
 }
 
 /// PdfCraft JA: a page as the view shows it (`DocPages::on_screen`).
@@ -193,6 +195,7 @@ impl<'a> DocPages<'a> {
             look: Look::PLAIN,
             on_screen: HashMap::new(),
             pixels_per_page_point: None,
+            wake: None,
         }
     }
 
@@ -224,6 +227,31 @@ impl<'a> DocPages<'a> {
         self.on_screen = placed.iter().map(|p| (p.page, shown(p))).filter(|(_, shown)| usable(shown)).collect();
         self.pixels_per_page_point = placed.first().map(|p| p.scale * f64::from(pixels_per_point)).filter(|s| s.is_finite() && *s > 0.0);
         self
+    }
+
+    /// PdfCraft JA: asks `ctx` for another pass when a screen picture is asked for before the page was placed at
+    /// the size asked for, so the fitted request that replaces it (`picture_wait`) comes at once.
+    #[must_use]
+    pub(crate) fn waking(mut self, ctx: &egui::Context) -> Self {
+        self.wake = Some(ctx.clone());
+        self
+    }
+
+    /// PdfCraft JA: for a screen picture of a whole page asked for unfitted, the key and stamp its job waits on
+    /// (`picture_wait`); a fitted one leaves its stamp. `None` for pictures that are never fitted.
+    fn waits_for_fitted(&self, page: usize, request: &ThumbRequest, print: Option<bool>, fitted: bool) -> Option<(u64, Option<u64>)> {
+        if print.is_some() || request.region.is_some() || self.look == Look::PLAIN {
+            return None;
+        }
+        let key = super::picture_wait::key(&(self.id, page, request.side, self.rotation, self.look));
+        if fitted {
+            super::picture_wait::note_fitted(key);
+            return None;
+        }
+        if let Some(ctx) = &self.wake {
+            ctx.request_repaint();
+        }
+        Some((key, super::picture_wait::seen(key)))
     }
 
     /// The size and scale `page`'s picture at `request` is drawn exactly at (`on_screen`); `None`: drawn at the
@@ -296,6 +324,8 @@ impl<'a> DocPages<'a> {
         // painted over (`exact`); a picture too large for a tile only has its longest side exact (the renderer rounds
         // the scaled page up, past float noise, so that side comes out as asked).
         let exact = self.exact(page, request, print);
+        // PdfCraft JA: asked for before the page was placed at this size, the job waits for the fitted request.
+        let waits = self.waits_for_fitted(page, request, print, exact.is_some());
         let side = exact.map_or(f64::from(request.side), |exact| f64::from(exact.long_side()));
         let scale = match exact {
             Some(exact) if exact.whole() => exact.scale,
@@ -320,6 +350,9 @@ impl<'a> DocPages<'a> {
         let tag = if print.is_some() { PRINT_TAG } else { look.tag(rotation, scale) };
         ThumbRender::Later(Box::new(move |cancel| {
             if cancel.is_cancelled() {
+                return Err(LoadFailure::Missing);
+            }
+            if waits.is_some_and(|(key, seen)| super::picture_wait::replaced(key, seen, cancel)) {
                 return Err(LoadFailure::Missing);
             }
             let mut renderer = PageRenderer::new(bytes, config);

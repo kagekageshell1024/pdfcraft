@@ -45,6 +45,8 @@ pub(crate) mod organize;
 pub(crate) mod page_overlays;
 pub(crate) mod page_parts;
 pub(crate) mod page_tools;
+/// PdfCraft JA: a picture asked for at a size the page no longer shows at is not drawn twice.
+mod picture_wait;
 pub(crate) mod pictures;
 mod presenter;
 pub mod rulers;
@@ -1904,7 +1906,8 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
         .revisions(revisions)
         .reports(reports)
         .look(app.crisp.look())
-        .on_screen(&session.placed, ui.ctx().pixels_per_point());
+        .on_screen(&session.placed, ui.ctx().pixels_per_point())
+        .waking(ui.ctx());
     // A modal over the pages blocks the canvas's keys and presses in the framework, so the view needs no gate here.
     // Scope each tab's PageView by its view key so per-canvas gestures (like middle-button autoscroll) stay tab-local.
     let mut callbacks = PageCallbacks { session, momentary, cx: &cx, out: &mut body_out, parts: None, field_arrived: false };

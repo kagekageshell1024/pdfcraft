@@ -96,6 +96,11 @@
 - 文字と線をくっきり表示・サブピクセル表示・輪郭を強調・図面向けの表示（`crates/ui-egui/src/canvas/crisp.rs`、`sharper.rs`、
   `crates/render/src/lcd.rs`）、画面の画素数ぴったりで描く処理（`crates/ui-egui/src/canvas/pictures.rs` の `on_screen`、
   `crates/ui-egui/src/canvas.rs` の `DocPages::new(…)…on_screen(…)`）
+- 拡大のたびに同じページを2回描いていたのを止める処理: `crates/ui-egui/src/canvas/picture_wait.rs`（新しいファイル）、
+  `canvas.rs` の `mod picture_wait;` と `.waking(ui.ctx())`、`pictures.rs` の `waking`・`waits_for_fitted` と描画ジョブ先頭の
+  `picture_wait::replaced(…)`。拡大した直後の1回目の依頼は、ページの新しい大きさをまだ知らないので丸めた大きさになり、
+  次のフレームでぴったりの大きさの依頼に置き換わります。1回目を描き切ってから捨てていたので、1回目は少し待ち、
+  置き換えの依頼が来たら描かずにやめます。本家が `pictures.rs` の `render_page` を変えたら当て直します
 - 線種と雲形（`crates/annot/src/line_style.rs`）
 - 「PdfCraftに出力」プリンター（`print-to-pdfcraft.md`）
 - 日本語のヘッダー・フッター・透かし（`crates/edit/src/marks.rs`、`apply.rs`）
