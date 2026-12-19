@@ -68,6 +68,8 @@ mod hint;
 mod pixel_glyphs;
 /// PdfCraft JA patch: huge stencil masks averaged down before their ink is built.
 mod stencil_shrink;
+// PdfCraft JA patch: stage times in the log, on request.
+mod stage_clock;
 
 pub use screen::{ScreenTuning, with_screen_tuning};
 /// PdfCraft patch: exported for its regression test.
@@ -310,7 +312,10 @@ pub fn render_into<'a>(
         device.push_transparency_group(1.0, None, BlendMode::Normal);
     }
 
+    // PdfCraft JA patch: the page's stages are timed when the log asks for them.
+    let mut clock = stage_clock::StageClock::page();
     interpret_page(page, &mut state, &mut device);
+    clock.lap("page interpret", u32::from(pix_width), u32::from(pix_height));
     // PdfCraft patch (31): what the rasterizer left out once its coverage was full (a page that
     // paints the same content millions of times over) is content left out, said as such.
     if device.ctx.coverage_full() {
@@ -333,6 +338,7 @@ pub fn render_into<'a>(
         pix_height,
         vc_settings.render_mode,
     );
+    clock.lap("page rasterize", u32::from(pix_width), u32::from(pix_height));
 }
 
 // Just a convenience method for testing.

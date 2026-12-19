@@ -1328,6 +1328,8 @@ impl Renderer {
             return;
         }
         let (source_width, source_height) = (image_data.width(), image_data.height());
+        // PdfCraft JA patch: a large image's stages are timed when the log asks for them.
+        let mut clock = crate::stage_clock::StageClock::image(source_width, source_height);
         let channels = match &image_data {
             ImageData::Luma(_) => 1,
             ImageData::Rgb(_) => 3,
@@ -1489,6 +1491,7 @@ impl Renderer {
             ),
             _ => None,
         };
+        clock.lap("image shrink with mask", new_width, new_height);
         let mut premultiplied = direct.is_some();
         // Preserve the single-channel/RGB fast paths. With alpha, expand directly to RGBA;
         // every source and alpha length was validated before zipping or allocating.
@@ -1560,6 +1563,7 @@ impl Renderer {
             );
             return;
         }
+        clock.lap("image expand and resize", img_width, img_height);
         let mut additional_transform = Affine::scale_non_uniform(
             source_width as f64 / img_width as f64,
             source_height as f64 / img_height as f64,
@@ -1632,7 +1636,9 @@ impl Renderer {
             Some((w, h, draw)) if (img_width, img_height) == (w, h) => draw,
             _ => cur_transform * additional_transform,
         };
+        clock.lap("image pixmap", img_width, img_height);
         self.draw_pixmap(Arc::new(pixmap), quality, draw_transform);
+        clock.lap("image draw", img_width, img_height);
     }
 
     /// PdfCraft patch (30): the cell pixmap of tiling pattern `t`, `size` pixels drawn at
@@ -2326,11 +2332,14 @@ impl<'a> Device<'a> for Renderer {
         };
         self.ctx.set_paint_transform(Affine::IDENTITY);
         self.ctx.set_aliasing_threshold(Some(1));
+        // PdfCraft JA patch: a large image's stages are timed when the log asks for them.
+        let mut clock = crate::stage_clock::StageClock::image(image.width(), image.height());
 
         match image {
             hayro_interpret::Image::Stencil(s) => {
                 s.with_stencil(
                     |stencil, paint| {
+                        clock.lap("stencil decode", stencil.width, stencil.height);
                         transform *= Affine::scale_non_uniform(
                             stencil.scale_factors.0 as f64,
                             stencil.scale_factors.1 as f64,
@@ -2355,6 +2364,7 @@ impl<'a> Device<'a> for Renderer {
                                         &mut transform,
                                     )
                                 };
+                                clock.lap("stencil shrink", stencil.width, stencil.height);
                                 let color = c.to_rgba().to_rgba8();
                                 let (rgb_bytes, alpha) = (
                                     stencil
@@ -2365,6 +2375,7 @@ impl<'a> Device<'a> for Renderer {
                                     color[3],
                                 );
 
+                                clock.lap("stencil ink", stencil.width, stencil.height);
                                 let blend_mode = self.ctx.blend_mode();
                                 let push_layer =
                                     alpha != 255 || blend_mode != peniko::BlendMode::default();
@@ -2506,6 +2517,7 @@ impl<'a> Device<'a> for Renderer {
             hayro_interpret::Image::Raster(r) => {
                 r.with_rgba(
                     |image, alpha| {
+                        clock.lap("picture decode", image.width(), image.height());
                         let (sx, sy) = image.scale_factors();
                         transform *= Affine::scale_non_uniform(sx as f64, sy as f64);
                         self.ctx.set_transform(transform);
