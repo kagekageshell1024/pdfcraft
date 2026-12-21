@@ -1,6 +1,7 @@
 ﻿# PdfCraft JA: 「PdfCraftに出力」プリンターを削除します（docs/my-fork/print-to-pdfcraft.md）。
 #
-# プリンターと出力先（ポート）を削除します。フォルダと、その中の印刷した PDF は消しません。
+# プリンターと出力先（ポート）と、印刷したときに PdfCraft JA を起動する予約タスクを削除します。
+# フォルダと、その中の印刷した PDF は消しません。Windows の印刷の記録はオンのまま残します。
 #
 # 管理者として実行します。例（管理者の PowerShell で）:
 #   powershell -ExecutionPolicy Bypass -File .\tools\my-fork\uninstall-pdfcraft-printer.ps1
@@ -40,6 +41,14 @@ if (Get-PrinterPort -Name $port -ErrorAction SilentlyContinue) {
     Write-Host "ポートを削除しました: $port"
 } else {
     Write-Host "ポートはありません: $port"
+}
+
+$TaskName = 'PdfCraftJA 印刷出力で起動'
+if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+    Write-Host "予約タスク「$TaskName」を削除しました。"
+} else {
+    Write-Host "予約タスク「$TaskName」はありません。"
 }
 
 Write-Host ''

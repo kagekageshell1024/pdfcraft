@@ -102,7 +102,8 @@
   次のフレームでぴったりの大きさの依頼に置き換わります。1回目を描き切ってから捨てていたので、1回目は少し待ち、
   置き換えの依頼が来たら描かずにやめます。本家が `pictures.rs` の `render_page` を変えたら当て直します
 - 線種と雲形（`crates/annot/src/line_style.rs`）
-- 「PdfCraftに出力」プリンター（`print-to-pdfcraft.md`）
+- 「PdfCraftに出力」プリンター（`print-to-pdfcraft.md`）。保存せずに開く切り替えは `print_intake.rs` と、
+  `dialogs/preferences.rs` の `ROW_KEEP` の1行。自動起動は `tools/my-fork/install-pdfcraft-printer.ps1` の予約タスク
 - 日本語のヘッダー・フッター・透かし（`crates/edit/src/marks.rs`、`apply.rs`）
 - 「PDFを編集」で、ページに直接描かれた線・四角・塗りを選ぶ、動かす、コピーする、消す
   （`crates/edit/src/objects/shapes.rs`、`crates/ui-egui/src/tools/object_ui/shapes.rs`。種類は `ObjectKind::Shape`）。

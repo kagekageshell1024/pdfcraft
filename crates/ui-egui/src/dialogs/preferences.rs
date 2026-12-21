@@ -684,6 +684,7 @@ impl PreferencesModel for Prefs<'_> {
             ("general.title_bar", PrefValue::Bool(v)) => d.system_title_bar = v,
             (crate::print_intake::ROW_ENABLED, PrefValue::Bool(v)) => d.print_intake.enabled = v,
             (crate::print_intake::ROW_FOLDER, PrefValue::Text(v)) => d.print_intake.folder = v,
+            (crate::print_intake::ROW_KEEP, PrefValue::Bool(v)) => d.print_intake.keep_in_folder = v,
             (crate::canvas::crisp::ROW, PrefValue::Choice(id)) => {
                 if let Some(level) = crate::canvas::crisp::Crisp::from_id(&id) {
                     d.crisp.crisp = level;

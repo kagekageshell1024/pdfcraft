@@ -4,9 +4,13 @@
 //! `<folder>\incoming.pdf` (`tools/my-fork/install-pdfcraft-printer.ps1`). While the desktop app
 //! runs, a worker thread looks at that file once a second, by its metadata only. Once the print
 //! has finished — the file has kept the same length and times for two looks, no other program has
-//! it open, and it ends like a whole PDF (`%%EOF`) — it is renamed `印刷_YYYYMMDD_HHMMSS.pdf`,
-//! moved into `<folder>\出力`, and opened from there in a new tab, as a saved file. A print made
-//! while the app was closed is found by the first looks after it starts.
+//! it open, and it ends like a whole PDF (`%%EOF`) — it is taken. By default it is opened in a new
+//! tab as an unsaved document named `YYMMDD_HHMMSS.pdf`, kept nowhere until the user saves it: it
+//! is moved into `<folder>\受け取り中` under that name, read, and removed once its tab is open.
+//! With "keep in the output folder" set it is renamed `印刷_YYYYMMDD_HHMMSS.pdf`, moved into
+//! `<folder>\出力`, and opened from there as a saved file. A print made while the app was closed is
+//! found by the first looks after it starts; `install-pdfcraft-printer.ps1` also registers a task
+//! that starts the app when a print finishes and the app isn't running.
 //!
 //! The framework's `FileWatch` reports changes to files the app already knows, not a file that
 //! appears, so the intake keeps its own small look; it still tells versions apart with the
@@ -34,6 +38,8 @@ pub(crate) const DEFAULT_FOLDER: &str = r"C:\PdfCraftPrint";
 pub(crate) const INCOMING: &str = "incoming.pdf";
 /// The folder, inside the watched one, that printed PDFs are moved to and opened from.
 pub(crate) const OUTPUT_DIR: &str = "出力";
+/// The folder, inside the watched one, a print waits in between being taken and its tab opening.
+pub(crate) const RECEIVING_DIR: &str = "受け取り中";
 /// The settings file, in the settings folder.
 const SETTINGS_FILE: &str = "print-intake.json";
 /// How often the worker looks at the incoming file.
@@ -43,6 +49,7 @@ const TAIL: u64 = 1024;
 /// The Preferences row keys.
 pub(crate) const ROW_ENABLED: &str = "general.print_intake";
 pub(crate) const ROW_FOLDER: &str = "general.print_intake_folder";
+pub(crate) const ROW_KEEP: &str = "general.print_intake_keep";
 
 /// Japanese in a Japanese interface, English otherwise (the catalog has no entries for this fork's
 /// texts), as the tab menu's "Open in new window" does.
@@ -58,11 +65,13 @@ pub(crate) struct IntakePrefs {
     pub enabled: bool,
     /// The folder the printer's port writes `incoming.pdf` to.
     pub folder: String,
+    /// Save each print in the output folder and open it from there; off: open it unsaved.
+    pub keep_in_folder: bool,
 }
 
 impl Default for IntakePrefs {
     fn default() -> Self {
-        Self { enabled: true, folder: DEFAULT_FOLDER.to_owned() }
+        Self { enabled: true, folder: DEFAULT_FOLDER.to_owned(), keep_in_folder: false }
     }
 }
 
@@ -74,11 +83,51 @@ impl IntakePrefs {
     }
 }
 
-/// What a look found: a print moved into the output folder, or one that couldn't be moved.
+/// What a look found: a print moved into the output folder, one moved aside to be opened unsaved,
+/// or one that couldn't be moved.
 #[derive(Debug)]
 pub(crate) enum Found {
     Moved(PathBuf),
+    Received(PathBuf),
     Failed { from: PathBuf, error: String },
+}
+
+/// Where a taken print goes and what it is called.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Keep {
+    /// `出力\印刷_YYYYMMDD_HHMMSS.pdf`, opened as a saved file.
+    InOutputFolder,
+    /// `受け取り中\YYMMDD_HHMMSS.pdf`, opened unsaved under that name and then removed.
+    Nowhere,
+}
+
+impl Keep {
+    fn of(prefs: &IntakePrefs) -> Self {
+        if prefs.keep_in_folder { Self::InOutputFolder } else { Self::Nowhere }
+    }
+
+    fn dir(self) -> &'static str {
+        match self {
+            Self::InOutputFolder => OUTPUT_DIR,
+            Self::Nowhere => RECEIVING_DIR,
+        }
+    }
+
+    /// The file name, without `.pdf`, of a print taken at `now`: 2026-12-22 10:22:30 is
+    /// `印刷_20261222_102230` kept, `261222_102230` opened unsaved.
+    fn stem(self, now: chrono::NaiveDateTime) -> String {
+        match self {
+            Self::InOutputFolder => now.format("印刷_%Y%m%d_%H%M%S").to_string(),
+            Self::Nowhere => now.format("%y%m%d_%H%M%S").to_string(),
+        }
+    }
+
+    fn found(self, path: PathBuf) -> Found {
+        match self {
+            Self::InOutputFolder => Found::Moved(path),
+            Self::Nowhere => Found::Received(path),
+        }
+    }
 }
 
 /// One folder's incoming file, looked at again and again: a version is taken once it has been seen
@@ -92,8 +141,15 @@ pub(crate) struct Intake {
 }
 
 impl Intake {
-    /// One look at `folder`'s incoming file. `now` names a moved file (local time).
+    /// One look at `folder`'s incoming file, keeping a finished print in the output folder. `now`
+    /// names a moved file (local time).
+    #[cfg(test)]
     pub(crate) fn look(&mut self, folder: &Path, now: chrono::NaiveDateTime) -> Option<Found> {
+        self.look_keeping(folder, now, Keep::InOutputFolder)
+    }
+
+    /// One look at `folder`'s incoming file; a finished print goes where `keep` says.
+    pub(crate) fn look_keeping(&mut self, folder: &Path, now: chrono::NaiveDateTime, keep: Keep) -> Option<Found> {
         let incoming = folder.join(INCOMING);
         let Some(stamp) = FileStamp::at(&incoming).filter(|s| !s.is_empty()) else {
             self.pending = None;
@@ -108,16 +164,16 @@ impl Intake {
         if !finished(&incoming) {
             return None;
         }
-        let output = folder.join(OUTPUT_DIR);
+        let output = folder.join(keep.dir());
         let moved = fs::create_dir_all(&output).and_then(|()| {
-            let target = free_name(&output, now);
+            let target = free_name(&output, &keep.stem(now));
             fs::rename(&incoming, &target).map(|()| target)
         });
         match moved {
             Ok(target) => {
                 self.pending = None;
                 self.failed = None;
-                Some(Found::Moved(target))
+                Some(keep.found(target))
             }
             Err(error) if self.failed != Some(stamp) => {
                 self.failed = Some(stamp);
@@ -152,10 +208,9 @@ fn open_alone(path: &Path) -> std::io::Result<File> {
     OpenOptions::new().read(true).open(path)
 }
 
-/// `印刷_YYYYMMDD_HHMMSS.pdf` in `folder`, or `印刷_YYYYMMDD_HHMMSS_2.pdf` and so on when a print
-/// of the same second is there already, so no print replaces another.
-fn free_name(folder: &Path, now: chrono::NaiveDateTime) -> PathBuf {
-    let stem = now.format("印刷_%Y%m%d_%H%M%S").to_string();
+/// `<stem>.pdf` in `folder`, or `<stem>_2.pdf` and so on when a print of the same second is there
+/// already, so no print replaces another.
+fn free_name(folder: &Path, stem: &str) -> PathBuf {
     let mut path = folder.join(format!("{stem}.pdf"));
     let mut n = 2;
     while path.exists() {
@@ -289,7 +344,7 @@ impl PrintIntake {
                     *intake = Intake::default();
                     return Vec::new();
                 }
-                intake.look(&self.prefs.folder_path(), local_now()).into_iter().collect()
+                intake.look_keeping(&self.prefs.folder_path(), local_now(), Keep::of(&self.prefs)).into_iter().collect()
             }
         }
     }
@@ -310,7 +365,7 @@ fn start_worker(prefs: &IntakePrefs, ctx: &egui::Context) -> Arc<Shared> {
                 intake = Intake::default();
                 continue;
             }
-            if let Some(found) = intake.look(&prefs.folder_path(), local_now()) {
+            if let Some(found) = intake.look_keeping(&prefs.folder_path(), local_now(), Keep::of(&prefs)) {
                 if let Ok(mut queue) = shared.found.lock() {
                     queue.push(found);
                 }
@@ -329,14 +384,20 @@ pub(crate) fn pref_rows(prefs: &IntakePrefs, available: bool) -> Vec<RowSpec<'_>
     vec![
         RowSpec::new(ROW_ENABLED, text("印刷出力を自動で開く", "Open printed PDFs automatically"), RowKind::Bool(prefs.enabled))
             .help(text(
-                "「PdfCraftに出力」プリンターで印刷したPDFを、名前を付けて出力フォルダに移し、新しいタブで開きます。",
-                "Opens what is printed to the \"PdfCraftに出力\" printer in a new tab, after naming it and moving it to the output folder.",
+                "「PdfCraftに出力」プリンターで印刷したPDFを、新しいタブで開きます。",
+                "Opens what is printed to the \"PdfCraftに出力\" printer in a new tab.",
+            ))
+            .visible(available),
+        RowSpec::new(ROW_KEEP, text("出力フォルダに保存してから開く", "Keep prints in the output folder"), RowKind::Bool(prefs.keep_in_folder))
+            .help(text(
+                "オン: 出力フォルダに保存してから開きます。オフ: 保存せずに開き、保存時に場所を選びます（名前は 261222_102230 の形）。",
+                "On: kept in the output folder, then opened. Off: opened unsaved, named like 261222_102230.",
             ))
             .visible(available),
         RowSpec::new(ROW_FOLDER, text("印刷出力を受け取るフォルダ", "Folder printed PDFs arrive in"), RowKind::Text(prefs.folder.as_str()))
             .help(text(
-                "プリンターの出力先（incoming.pdf）があるフォルダです。開いたPDFは、この中の「出力」フォルダに移ります。",
-                "The folder of the printer's output file (incoming.pdf). Opened PDFs are moved to its 出力 folder.",
+                "プリンターの出力先（incoming.pdf）があるフォルダです。出力フォルダに保存するときは、この中の「出力」フォルダに移ります。",
+                "The folder of the printer's output file (incoming.pdf). Kept PDFs are moved to its 出力 folder.",
             ))
             .visible(available),
     ]
@@ -361,12 +422,35 @@ impl PdfCraftApp {
                 Found::Moved(path) => {
                     let _ = self.open_path(&path.to_string_lossy());
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                Found::Received(path) => self.open_received(&path),
                 #[cfg(target_arch = "wasm32")]
-                Found::Moved(_) => {}
+                Found::Moved(_) | Found::Received(_) => {}
                 Found::Failed { from, error } => {
                     let what = text("印刷したPDFを出力フォルダに移せませんでした", "Couldn't move the printed PDF to the output folder");
                     self.notify_error(format!("{what} ({}): {error}", from.display()));
                 }
+            }
+        }
+    }
+}
+
+impl PdfCraftApp {
+    /// Opens the print moved aside to `path` as an unsaved tab named after the file, then removes the
+    /// file: the print is kept nowhere until it is saved. A print that can't be read or opened stays.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn open_received(&mut self, path: &Path) {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let opened = fs::read(path).map_err(|e| e.to_string()).and_then(|bytes| self.open_new_document(&name, Arc::new(bytes)));
+        match opened {
+            Ok(()) => {
+                if let Err(error) = fs::remove_file(path) {
+                    log::warn!("could not remove the received print {}: {error}", path.display());
+                }
+            }
+            Err(error) => {
+                let what = text("印刷したPDFを開けませんでした", "Couldn't open the printed PDF");
+                self.notify_error(format!("{what} ({}): {error}", path.display()));
             }
         }
     }
