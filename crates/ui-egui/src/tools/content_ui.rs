@@ -507,16 +507,7 @@ pub(crate) fn added_press(session: &mut PageSession, doc: &Document, pages: &[Pl
             if start.clicks < 2 && !edit_on_click {
                 return None;
             }
-            // Text that can't be drawn stays where it is being typed (#125).
-            if cv.hold_blocked() || cv.draft.as_ref().is_some_and(|d| d.page == page && d.index == Some(index)) {
-                return None;
-            }
-            let typed = cv.finish_draft(added);
-            let mut draft = TextDraft::new(page, Some(index), text.rect, text.text.clone(), text.clone());
-            draft.focus = true;
-            cv.draft = Some(draft);
-            cv.selected = Some((page, index));
-            typed
+            open_text(cv, added, page, index, text)
         }
         PressPhase::Cancel { .. } => {
             cv.preview = None;
@@ -524,6 +515,20 @@ pub(crate) fn added_press(session: &mut PageSession, doc: &Document, pages: &[Pl
         }
         _ => None,
     }
+}
+
+/// Opens item `index` of `page`'s added content, `text`, for typing. The edit that ends the text typed before.
+fn open_text(cv: &mut ContentView, added: &[Added], page: usize, index: usize, text: &AddedText) -> Option<Edit> {
+    // Text that can't be drawn stays where it is being typed (#125).
+    if cv.hold_blocked() || cv.draft.as_ref().is_some_and(|d| d.page == page && d.index == Some(index)) {
+        return None;
+    }
+    let typed = cv.finish_draft(added);
+    let mut draft = TextDraft::new(page, Some(index), text.rect, text.text.clone(), text.clone());
+    draft.focus = true;
+    cv.draft = Some(draft);
+    cv.selected = Some((page, index));
+    typed
 }
 
 /// Add text: a press on a page that nothing else holds starts a new box there, keeping the box being
@@ -699,6 +704,7 @@ pub(crate) fn content_controls(
     doc: &Document,
     hovered: Option<(usize, usize)>,
     view_key: u64,
+    edit_on_click: bool,
 ) -> Option<Edit> {
     if session.content.draft.is_none() {
         session.content.drawn = None;
@@ -707,7 +713,7 @@ pub(crate) fn content_controls(
     for placed in body.pages {
         let Some(frame) = PageFrame::of(placed, &doc.info) else { continue };
         let hover = hovered.filter(|(page, _)| *page == placed.page).map(|(_, index)| index);
-        let resized = item_controls(ui, body, session, doc, &frame, hover);
+        let resized = item_controls(ui, body, session, doc, &frame, hover, edit_on_click);
         let typed = draft_session(ui, body, session, doc, placed, &frame, view_key);
         edit = edit.or(resized).or(typed);
     }
@@ -735,6 +741,7 @@ fn item_controls(
     doc: &Document,
     frame: &PageFrame,
     hovered: Option<usize>,
+    edit_on_click: bool,
 ) -> Option<Edit> {
     let page = frame.page;
     let items = on_page(doc.added(), page);
@@ -756,7 +763,9 @@ fn item_controls(
         .with_aspect_linked(false)
         .with_allow(BoxAllow::new(false, false, false).with_warp(false))
         .with_min_side(4.0)
-        .with_handles(BoxHandles::Corners);
+        .with_handles(BoxHandles::Corners)
+        // PdfCraft JA: a side resizes from just inside the box too.
+        .with_edge_band(crate::edit_text_ui::RESIZE_REACH);
     let state = BoxState::from_rect(doc_rect(&body.view, frame, shown));
     let out = TransformBox::text_frame(tl!("Added text frame"), Bind::given(state), doc_rect(&body.view, frame, applied))
         .rules(rules)
@@ -779,6 +788,13 @@ fn item_controls(
         session.content.preview = None;
     } else if let Some(live) = events.value() {
         session.content.preview = Some(Preview { page, index, rect: display_rect(&body.view, frame, live), resizing: true });
+    } else if edit_on_click
+        && let Some((_, point)) = out.clicked
+        && frame.screen_rect(applied).contains(body.view.to_screen(point))
+        && let AddedContent::Text(text) = &item.content
+    {
+        // PdfCraft JA: a click on a side, inside the box, opens the text as one on its middle does.
+        return open_text(&mut session.content, doc.added(), page, index, text);
     }
     None
 }

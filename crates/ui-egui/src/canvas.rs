@@ -1499,7 +1499,15 @@ fn page_body(ui: &mut egui::Ui, body: &PageBody<'_>, callbacks: &mut PageCallbac
         let edits = [
             crate::edit_text_ui::picture_controls(ui, body, session, cx.doc, cx.info, geo),
             crate::object_ui::object_controls(ui, body, session, cx.info, parts_out.press.as_slice(), geo),
-            crate::content_ui::content_controls(ui, body, session, cx.doc, added_hovered, cx.view_key),
+            crate::content_ui::content_controls(
+                ui,
+                body,
+                session,
+                cx.doc,
+                added_hovered,
+                cx.view_key,
+                matches!(cx.tool, QuickTool::AddText | QuickTool::EditText),
+            ),
             crate::edit_text_ui::paragraph_controls(ui, body, session, cx.doc, parts_out, geo, cx.tool == QuickTool::AddText),
         ];
         // One edit per pass, the first control's that made one, as each control's own `or` keeps its first.

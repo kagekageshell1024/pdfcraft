@@ -180,6 +180,35 @@ impl ObjectSelection {
         Edit::MoveObjects { page, objects: self.selected.iter().map(|o| o.target).collect(), offset }
     }
 
+    /// PdfCraft JA: the colours of the texts among the objects selected together, those known without reading the page
+    /// again. `None` with no text among them.
+    pub(crate) fn text_colours(&self, session: &PageSession, doc: &Document) -> Option<Vec<[f64; 3]>> {
+        let page = self.page?;
+        let blocks = session.edit_lines.get(&page).map_or(&[][..], |(_, blocks)| blocks.as_slice());
+        let mut any = false;
+        let mut colours = Vec::new();
+        for o in &self.selected {
+            let colour = match o.target.kind {
+                ObjectKind::Text => blocks.get(o.target.index).map(|b| b.color),
+                ObjectKind::Added => match doc.added().iter().filter(|a| a.page == page).nth(o.target.index).map(|a| &a.content) {
+                    Some(pdfcraft_engine::AddedContent::Text(text)) => Some(text.color),
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            any = true;
+            colours.extend(colour);
+        }
+        any.then_some(colours)
+    }
+
+    /// PdfCraft JA: the texts among the objects selected together painted in `color`. The selection stays.
+    pub(crate) fn recolour(&mut self, color: [f64; 3]) -> Option<Edit> {
+        let (page, objects) = self.selection()?;
+        self.pending = Some(self.selected.clone());
+        Some(Edit::RecolourText { page, objects, color })
+    }
+
     /// The objects of `page` that can be selected together, as `doc.editable_objects` lists them, or
     /// why they can't be.
     pub(crate) fn inventory(&mut self, doc: &Document, page: usize) -> Result<Vec<EditableObject>, String> {
@@ -420,17 +449,38 @@ pub(crate) fn end_marquee(
     }
 }
 
+/// PdfCraft JA: the strips of [`frame_band`] at the left and right side, whose drag changes the width.
+const SIDES: [usize; 2] = [2, 3];
+
+/// PdfCraft JA: `r` with its left or right side (`side` of [`SIDES`]) moved by `dx`, never past the other one.
+fn stretched(mut r: Rect, side: usize, dx: f32) -> Rect {
+    const LEAST: f32 = 4.0;
+    if side == SIDES[0] {
+        r.min.x = (r.min.x + dx).min(r.max.x - LEAST);
+    } else {
+        r.max.x = (r.max.x + dx).max(r.min.x + LEAST);
+    }
+    r
+}
+
 /// The four strips round `r` (screen, a paragraph open for typing) where a press would otherwise
 /// close the paragraph: just outside the text, up to the frame's reach.
-fn frame_band(r: Rect) -> [Rect; 4] {
+/// PdfCraft JA: the left and right ones reach `inside` the frame too.
+fn frame_band(r: Rect, inside: f32) -> [Rect; 4] {
     let inner = r.expand(2.0);
     let outer = r.expand(2.0 + crate::edit_text_ui::FRAME_REACH);
     [
         Rect::from_min_max(outer.min, Pos2::new(outer.max.x, inner.min.y)),
         Rect::from_min_max(Pos2::new(outer.min.x, inner.max.y), outer.max),
-        Rect::from_min_max(Pos2::new(outer.min.x, inner.min.y), Pos2::new(inner.min.x, inner.max.y)),
-        Rect::from_min_max(Pos2::new(inner.max.x, inner.min.y), Pos2::new(outer.max.x, inner.max.y)),
+        Rect::from_min_max(Pos2::new(outer.min.x, inner.min.y), Pos2::new(inner.min.x + inside, inner.max.y)),
+        Rect::from_min_max(Pos2::new(inner.max.x - inside, inner.min.y), Pos2::new(outer.max.x, inner.max.y)),
     ]
+}
+
+/// PdfCraft JA: whether a drag of strip `side` of a paragraph's frame changes its width: the left and right ones, where
+/// the paragraph's lines run across the screen.
+fn widens(xf: &PageXform, info: &DocInfo, page: usize, side: usize) -> bool {
+    SIDES.contains(&side) && xf.rot % 180 == 0 && crate::edit_text_ui::has_edges(info, page)
 }
 
 /// `rect` (screen) as a closed path in document units, through the canvas's view.
@@ -479,7 +529,14 @@ pub(crate) fn object_controls(
                 _ => None,
             })
             .unwrap_or(Vec2::ZERO);
-        let rects: Vec<Rect> = s.selected.iter().map(|o| screen(&xf, info, page, o)).collect();
+        // PdfCraft JA: a drag of the paragraph's left or right side shows its new width.
+        let side = presses.iter().find_map(|p| match p.owner {
+            Owner::Frame { side, .. } if p.page == page && widens(&xf, info, page, side) => Some(side),
+            _ => None,
+        });
+        let (stretch, offset) = if side.is_some() { (offset.x, Vec2::ZERO) } else { (0.0, offset) };
+        let shown = |r: Rect| side.map_or(r, |side| stretched(r, side, stretch));
+        let rects: Vec<Rect> = s.selected.iter().map(|o| shown(screen(&xf, info, page, o))).collect();
         // PdfCraft JA: a shape shows its own outline, not the box round it.
         let own = |o: &EditableObject| shapes::outline(body, s, &xf, info, page, o, offset);
         // PdfCraft JA: the outlines are shown over the pages. Laid out in the flow they have no size, so nothing of them
@@ -530,10 +587,14 @@ pub(crate) fn page_parts(
             && let Ok(objects) = session.objects.inventory(doc, page)
             && let Some(object) = objects.iter().find(|o| o.target == ObjectTarget { kind: ObjectKind::Text, index: block })
         {
-            out.extend(frame_band(screen(&xf, info, page, object)).into_iter().enumerate().filter_map(|(side, band)| {
+            let frame = screen(&xf, info, page, object);
+            // PdfCraft JA: the sides reach inside a selected paragraph too; in an open one, a press inside is the text's.
+            let typing = open_block(session, page).is_some();
+            let inside = if typing { 0.0 } else { (frame.width() / 4.0).min(crate::edit_text_ui::FRAME_REACH) };
+            out.extend(frame_band(frame, inside).into_iter().enumerate().filter_map(|(side, band)| {
                 let band = band.intersect(placed.rect);
-                band.is_positive()
-                    .then(|| PagePart::new(Owner::Frame { block, side }, page, HitShape::Rect(band), PageLayer::Handle).cursor(CursorIcon::Move))
+                let cursor = if widens(&xf, info, page, side) { CursorIcon::ResizeHorizontal } else { CursorIcon::Move };
+                band.is_positive().then(|| PagePart::new(Owner::Frame { block, side }, page, HitShape::Rect(band), PageLayer::Handle).cursor(cursor))
             }));
         }
         let s = &session.objects;
@@ -550,7 +611,7 @@ pub(crate) fn page_parts(
 /// A press of a part [`object_controls`] registered: the objects selected together, or the frame of
 /// the paragraph open for typing, which selects its box and moves it. The drag shows the move; the
 /// release past 3 points returns it as one edit, and one within 3 changes nothing.
-pub(crate) fn objects_press(session: &mut PageSession, doc: &Document, _info: &DocInfo, press: &PagePress, geo: PageGeometry<'_>) -> Option<Edit> {
+pub(crate) fn objects_press(session: &mut PageSession, doc: &Document, info: &DocInfo, press: &PagePress, geo: PageGeometry<'_>) -> Option<Edit> {
     let page = press.page;
     match press.phase {
         PressPhase::Down { .. } => {
@@ -570,10 +631,27 @@ pub(crate) fn objects_press(session: &mut PageSession, doc: &Document, _info: &D
             None
         }
         PressPhase::Release { start, pos, .. } => {
-            if start.origin.distance(pos) <= 3.0 || session.pending_edit.is_some() {
+            if session.pending_edit.is_some() {
                 return None;
             }
             let xf = session.page_xform(page, geo)?;
+            if start.origin.distance(pos) <= 3.0 {
+                // PdfCraft JA: the sides reach inside a selected paragraph: a double click there opens it, as on its middle.
+                let on_text = session.objects.selected.first().is_some_and(|o| screen(&xf, info, page, o).contains(start.origin));
+                let Owner::Frame { block, .. } = press.owner else { return None };
+                if start.clicks < 2 || !on_text {
+                    return None;
+                }
+                session.objects.clear();
+                return crate::edit_text_ui::open_by_click(session, doc, page, block, geo);
+            }
+            // PdfCraft JA: the frame's left and right sides change the paragraph's width.
+            if let Owner::Frame { block, side } = press.owner
+                && widens(&xf, info, page, side)
+            {
+                let dx = pos.x - start.origin.x;
+                return crate::edit_text_ui::rewrap_to(session, doc, &xf, page, block, |b| stretched(b, side, dx));
+            }
             let (a, b) = (xf.screen_to_view(start.origin), xf.screen_to_view(pos));
             match doc.object_move_offset(page, [f64::from(b.0 - a.0), f64::from(b.1 - a.1)]) {
                 Ok(offset) => Some(session.objects.move_by(page, offset)),
@@ -585,7 +663,6 @@ pub(crate) fn objects_press(session: &mut PageSession, doc: &Document, _info: &D
         }
         _ => None,
     }
-    // `info` is the page geometry every press handler takes; the move itself needs none.
 }
 
 /// An arrow key moves the selected objects, else the selected picture, a point (`far`: ten points), as

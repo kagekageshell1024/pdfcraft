@@ -255,3 +255,39 @@ fn several_objects_delete_last_first() {
     .unwrap();
     assert_eq!(order, [('t', 3), ('t', 1), ('i', 0), ('a', 2), ('a', 0)]);
 }
+
+/// PdfCraft JA: texts selected together take one colour in one step, whatever else is selected with them; the others
+/// keep theirs, and one undo brings every colour back.
+#[test]
+fn texts_selected_together_take_one_colour_in_one_step() {
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    let content = "BT /F1 12 Tf 20 250 Td (One) Tj ET 0 0 1 rg BT 20 200 Td (Two) Tj ET 0 g BT 20 100 Td (Three) Tj ET 60 0 0 40 200 100 cm /Im0 Do";
+    let bytes = pdf(&[(content, "<< /Font << /F1 5 0 R >> /XObject << /Im0 6 0 R >> >>")], &[HELVETICA.into(), picture("@@@@@@@@@@@@")]);
+    let a = s.open("a.pdf", None, bytes, None).unwrap();
+    let text = crate::AddedText { text: "Added".into(), rect: [150.0, 240.0, 250.0, 260.0], ..Default::default() };
+    s.apply(a, Edit::AddText { page: 0, text }).unwrap();
+    let colours = |s: &Session| {
+        let doc = s.get(a).unwrap();
+        let mut all: Vec<(String, [f64; 3])> = doc.text_blocks(0).iter().map(|b| (b.text.clone(), b.color)).collect();
+        all.extend(doc.added().iter().filter_map(|a| match &a.content {
+            crate::AddedContent::Text(t) => Some((t.text.clone(), t.color)),
+            _ => None,
+        }));
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    };
+    let before = colours(&s);
+    assert_eq!(before.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["Added", "One", "Three", "Two"]);
+    let objects: Vec<_> =
+        s.get(a).unwrap().editable_objects(0).unwrap().into_iter().filter(|o| o.text.as_deref() != Some("Three")).map(|o| o.target).collect();
+    assert!(objects.iter().any(|t| t.kind == ObjectKind::Image));
+    let red = [1.0, 0.0, 0.0];
+    s.apply(a, Edit::RecolourText { page: 0, objects, color: red }).unwrap();
+    let after = colours(&s);
+    for ((text, was), (now, is)) in before.iter().zip(&after) {
+        assert_eq!(text, now);
+        assert_eq!(*is, if text == "Three" { *was } else { red }, "{text}");
+    }
+    s.undo(a).unwrap();
+    assert_eq!(colours(&s), before);
+}

@@ -294,7 +294,9 @@ fn box_controls(
     let rules = BoxRules::in_mode(TransformMode::Free)
         .with_scale(ScaleRule::LargerAxis)
         .with_allow(BoxAllow::new(true, false, false))
-        .with_min_side(least_side(ui, placed));
+        .with_min_side(least_side(ui, placed))
+        // PdfCraft JA: a side resizes from just inside the picture too.
+        .with_edge_band(super::RESIZE_REACH);
     let shown = TransformBox::new(tl!("Picture"), Bind::given(BoxState::new(quad, pivot)), bounds, 0.0)
         .rules(rules)
         .reference_point(false)

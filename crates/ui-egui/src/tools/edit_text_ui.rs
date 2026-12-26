@@ -629,6 +629,9 @@ const EDGE_REACH: f32 = 8.0;
 /// How far outside an open paragraph's frame the pointer still means the frame (screen pixels):
 /// the frame's Move cursor shows, and a press there takes hold of the box (`object_ui`).
 pub(crate) const FRAME_REACH: f32 = 8.0;
+/// PdfCraft JA: how far a press may be from a side of a selected picture's or added text's frame, outside or inside it,
+/// and still resize it (screen pixels). Inside, at most a quarter of the way across.
+pub(crate) const RESIZE_REACH: f32 = 10.0;
 
 /// A paragraph's box on screen: its text rect (user space), with a little room around it.
 fn paragraph_box(xf: &PageXform, info: &DocInfo, page: usize, rect: [f64; 4]) -> Rect {
@@ -637,7 +640,7 @@ fn paragraph_box(xf: &PageXform, info: &DocInfo, page: usize, rect: [f64; 4]) ->
 
 /// The width handles need the page upright (or upside down): on a quarter-turned page the
 /// screen's horizontal is the paragraph's vertical.
-fn has_edges(info: &DocInfo, page: usize) -> bool {
+pub(crate) fn has_edges(info: &DocInfo, page: usize) -> bool {
     info.pages.get(page).is_some_and(|p| p.rotation % 180 == 0)
 }
 
@@ -795,7 +798,13 @@ pub(crate) fn paragraph_press(session: &mut PageSession, doc: &pdfcraft_engine::
 }
 
 /// A click on paragraph `block` of `page`.
-fn open_by_click(session: &mut PageSession, doc: &pdfcraft_engine::Document, page: usize, block: usize, geo: PageGeometry<'_>) -> Option<Edit> {
+pub(crate) fn open_by_click(
+    session: &mut PageSession,
+    doc: &pdfcraft_engine::Document,
+    page: usize,
+    block: usize,
+    geo: PageGeometry<'_>,
+) -> Option<Edit> {
     let blocks = page_blocks(session, doc, page);
     session.image_selection = None;
     // Text being typed is finished first; text that can't be drawn stays where it is being typed (#125).
@@ -1046,11 +1055,31 @@ fn width_frame(
         _ => None,
     })?;
     let preview = Rect::from_two_pos(body.view.to_screen(after.quad[0]), body.view.to_screen(after.quad[2]));
+    rewrapped(&xf, info, page, (block, l), b, preview)
+}
+
+/// PdfCraft JA: paragraph `block` of `page` rewrapped to the width `shape` makes of its box on screen.
+pub(crate) fn rewrap_to(
+    session: &PageSession,
+    doc: &pdfcraft_engine::Document,
+    xf: &PageXform,
+    page: usize,
+    block: usize,
+    shape: impl FnOnce(Rect) -> Rect,
+) -> Option<Edit> {
+    let blocks = blocks_of(session, doc, page);
+    let l = blocks.get(block)?;
+    let b = paragraph_box(xf, &doc.info, page, l.rect);
+    rewrapped(xf, &doc.info, page, (block, l), b, shape(b))
+}
+
+/// The edit that gives a paragraph, whose box on screen is `b`, the width of `preview`.
+fn rewrapped(xf: &PageXform, info: &DocInfo, page: usize, (block, l): (usize, &pdfcraft_engine::TextBlock), b: Rect, preview: Rect) -> Option<Edit> {
     // A click on a handle with no drag leaves the box where it was.
     if preview == b || info.pages.get(page).is_none() {
         return None;
     }
-    let (from, to) = (user_box(&xf, info, page, b), user_box(&xf, info, page, preview));
+    let (from, to) = (user_box(xf, info, page, b), user_box(xf, info, page, preview));
     // The new width in user space: the box's change, added to the paragraph's own. A moved left side
     // (in user space; on an upside-down page that's the screen's right edge) moves the paragraph with it.
     let width = (l.rect[2] - l.rect[0]) + (to[2] - to[0]) - (from[2] - from[0]);

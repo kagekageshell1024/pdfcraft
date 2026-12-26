@@ -5828,8 +5828,8 @@ fn an_open_paragraphs_frame_shows_move_wherever_a_press_takes_the_box() {
     assert!(h.state().views[0].session.line_editor.is_none(), "and a click there selects the box");
 }
 
-/// The open paragraph's frame takes hold of the box on its sides too: there the edges of a closed
-/// paragraph would rewrap it, but around the open one lies its frame.
+/// The open paragraph's frame takes hold of the box on its sides too: a click there selects it.
+/// PdfCraft JA: a drag there rewraps it, as at the edges of a closed paragraph, open or selected.
 #[test]
 fn an_open_paragraphs_frame_takes_the_box_beside_its_text() {
     let mut h = harness(2, |_| {});
@@ -5847,9 +5847,48 @@ fn an_open_paragraphs_frame_takes_the_box_beside_its_text() {
     let beside = screen(before.rect[0], middle) - egui::vec2(6.0, 0.0);
     h.hover_at(beside);
     h.run_steps(3);
-    assert_eq!(h.output().platform_output.cursor_icon, egui::CursorIcon::Move, "the frame offers to move the box there");
+    assert_eq!(h.output().platform_output.cursor_icon, egui::CursorIcon::ResizeHorizontal, "the frame offers to change the width there");
     click_at(&mut h, beside);
     assert!(h.state().views[0].session.line_editor.is_none(), "and a click there selects the box");
+    // The selected box's side answers from inside it too, and its drag leaves the other side where it is.
+    let block = |h: &Harness<'static, PdfCraftApp>| h.state().session.get(id).unwrap().text_blocks(0)[0].clone();
+    let inside = screen(before.rect[0], middle) + egui::vec2(3.0, 0.0);
+    h.hover_at(inside);
+    h.run_steps(3);
+    assert_eq!(h.output().platform_output.cursor_icon, egui::CursorIcon::ResizeHorizontal, "just inside the box too");
+    drag(&mut h, inside, inside - egui::vec2(10.0 * k, 0.0));
+    let wider = block(&h);
+    assert_eq!(h.state().session.get(id).unwrap().can_undo(), Some("Edit text"), "rewrapped, not moved");
+    assert!((wider.rect[0] - (before.rect[0] - 10.0)).abs() < 1.5, "its left side follows the pointer: {:?} → {:?}", before.rect, wider.rect);
+    assert_eq!(wider.text, before.text);
+}
+
+/// PdfCraft JA: a paragraph selected by its frame takes a colour from the Edit panel, and stays selected for the next.
+#[test]
+fn a_paragraph_selected_by_its_frame_takes_a_colour() {
+    let mut h = harness(2, |_| {});
+    assert!(h.execute("edit.edit_text"));
+    h.run_steps(2);
+    let id = h.state().views[0].id;
+    let block = |h: &Harness<'static, PdfCraftApp>| h.state().session.get(id).unwrap().text_blocks(0)[0].clone();
+    let before = block(&h);
+    let r = h.state().views[0].page_screen_rect(0).expect("on screen");
+    let k = r.width() / 200.0;
+    let screen = |x: f64, y: f64| egui::pos2(r.left() + x as f32 * k, r.top() + (300.0 - y as f32) * k);
+    let middle = (before.rect[0] + before.rect[2]) / 2.0;
+    click_at(&mut h, screen(middle, (before.rect[1] + before.rect[3]) / 2.0));
+    click_at(&mut h, screen(middle, before.rect[3]) - egui::vec2(0.0, 4.0));
+    h.get_by_label("1 object selected");
+    h.get_by_label("Red").click();
+    h.run_steps(4);
+    let red = block(&h);
+    assert_eq!(red.text, before.text);
+    assert!(red.color[0] > red.color[1] && red.color[0] > red.color[2], "{:?} → {:?}", before.color, red.color);
+    h.get_by_label("1 object selected");
+    h.get_by_label("Blue").click();
+    h.run_steps(4);
+    let blue = block(&h);
+    assert!(blue.color[2] > blue.color[0], "the next colour goes to the same paragraph: {:?}", blue.color);
 }
 
 /// Contributor-original text, with an off-origin CropBox. Keep the moving paragraph last in
@@ -8147,6 +8186,22 @@ fn a_short_drag_from_a_picture_grip_resizes_it() {
     h.drop_at(grip + egui::vec2(3.0, 0.0));
     h.run_steps(3);
     assert_ne!(h.state().session.get(id).unwrap().page_images(0)[0].matrix, before, "the picture is resized");
+}
+
+/// PdfCraft JA: a side of the selected picture resizes it from a few pixels inside the picture too; its middle moves it.
+#[test]
+fn a_picture_side_resizes_from_just_inside_it() {
+    let mut h = picture_pages(false);
+    let id = h.state().views[0].id;
+    let width = |h: &Harness<'static, PdfCraftApp>| h.state().session.get(id).unwrap().page_images(0)[0].matrix[0];
+    let before = width(&h);
+    // The picture shows at x 30..160, y 170..250; off the handle in the middle of its right side.
+    let side = page_at(&h, 0, 160.0, 190.0) - egui::vec2(6.0, 0.0);
+    assert_eq!(cursor_over(&mut h, side), egui::CursorIcon::ResizeHorizontal);
+    let middle = page_at(&h, 0, 95.0, 225.0);
+    assert_eq!(cursor_over(&mut h, middle), egui::CursorIcon::Move);
+    drag(&mut h, side, side - egui::vec2(20.0, 0.0));
+    assert!(width(&h) < before, "the picture is narrower: {before} → {}", width(&h));
 }
 
 /// With Add text holding text that can't be drawn, a drag from a paragraph moves nothing: the draft

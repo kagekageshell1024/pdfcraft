@@ -563,6 +563,34 @@ fn text_over_city() -> Harness<'static, PdfCraftApp> {
     h
 }
 
+/// PdfCraft JA: a side of the finished text's box resizes it from a few pixels inside too, and a click there opens the
+/// text as one on its middle does.
+#[test]
+fn finished_text_resizes_from_just_inside_its_side() {
+    let mut h = text_over_city();
+    let rect = added(&h)[0].content.rect();
+    let middle = (400.0 - (rect[1] + rect[3]) / 2.0) as f32;
+    let side = at(&h, rect[2] as f32, middle) - egui::vec2(4.0, 0.0);
+    h.hover_at(side);
+    h.run_steps(2);
+    assert_eq!(h.output().platform_output.cursor_icon, egui::CursorIcon::ResizeHorizontal);
+    h.drag_at(side);
+    h.run_steps(1);
+    for step in 1..=10 {
+        h.hover_at(side + egui::vec2(3.0 * step as f32, 0.0));
+        h.run_steps(1);
+    }
+    h.drop_at(side + egui::vec2(30.0, 0.0));
+    h.run_steps(4);
+    let wider = added(&h)[0].content.rect();
+    assert!(wider[2] > rect[2] + 1.0 && (wider[0] - rect[0]).abs() < 0.01, "only the right side moved: {rect:?} -> {wider:?}");
+    assert!(h.execute("edit.edit_text"));
+    h.run_steps(3);
+    let side = at(&h, wider[2] as f32, middle) - egui::vec2(4.0, 0.0);
+    click(&mut h, side);
+    assert_eq!(h.state().views[0].session.content.draft.as_ref().map(|d| d.text.as_str()), Some("Reviewed"), "the click opened the text");
+}
+
 #[test]
 fn finished_text_over_field_keeps_move_and_resize_cursors() {
     let mut h = text_over_city();

@@ -20,6 +20,8 @@ mod pages;
 mod right;
 pub(super) mod search_ui;
 pub mod side_panels;
+/// PdfCraft JA: the colour of texts selected together.
+mod text_colour;
 mod tools;
 
 pub use bookmarks::BmAction;
