@@ -11,6 +11,7 @@ use craft::ui::primitives::Draw;
 use egui::Pos2;
 
 use super::bridge::{self, PageMap};
+use super::grab::{self, Grab};
 use super::state::{Composer, ComposerKind, PageCx};
 use super::{CommentPrefs, CommentTool, CommentView, DocInfo, Edit, MAX_LINE_WIDTH, QuickTool};
 use crate::canvas::page_parts::{Owner, PagePress};
@@ -47,6 +48,8 @@ pub(crate) struct CommentsTool<'a> {
     done: &'a mut bool,
     /// PdfCraft JA: set when Escape puts a comment tool down (`CommentView::tool_left`).
     left: Option<&'a mut bool>,
+    /// PdfCraft JA: the resize under way that began on the frame's band (`CommentView::grab`).
+    grab: Option<&'a mut Option<Grab>>,
     pressed: &'a mut bool,
     quick: QuickTool,
     prefs: Option<&'a CommentPrefs>,
@@ -76,6 +79,7 @@ impl<'a> CommentsTool<'a> {
             map,
             done,
             left: None,
+            grab: None,
             pressed,
             quick: QuickTool::Select,
             prefs: None,
@@ -91,6 +95,56 @@ impl<'a> CommentsTool<'a> {
     pub(crate) fn leaves(mut self, left: &'a mut bool) -> Self {
         self.left = Some(left);
         self
+    }
+
+    /// PdfCraft JA: where a resize begun on the frame's band is kept across passes (`CommentView::grab`).
+    pub(crate) fn grabs(mut self, grab: &'a mut Option<Grab>) -> Self {
+        self.grab = Some(grab);
+        self
+    }
+
+    fn hold(&mut self, held: Option<Grab>) {
+        if let Some(grab) = self.grab.as_deref_mut() {
+            *grab = held;
+        }
+    }
+
+    fn held(&self) -> Option<Grab> {
+        self.grab.as_deref().copied().flatten()
+    }
+
+    /// The handle of the selected comment a press at `at` takes, with its place in the document.
+    fn grabbed(&self, at: Pos2, cx: &ToolContext<'_>) -> Option<(craft::review::annotate::AnnotationHandle, Point)> {
+        self.grab.as_ref()?;
+        let view = cx.space()?.view;
+        grab::handle_at(self.annotate, view.to_doc(at), view.doc_len(1.0), view.doc_len(cx.icon_side()))
+    }
+
+    /// The annotation tool's press. On the selected comment's band it is a press on the handle itself, and the gesture
+    /// stays shifted by the distance between them.
+    fn press_annotation(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) -> ToolAction {
+        let taken = (pointer.button == PointerButton::Primary).then(|| self.grabbed(pointer.pos, cx)).flatten();
+        let (Some((handle, place)), Some(space)) = (taken, cx.space()) else { return self.annotate.press(pointer, cx) };
+        let mut on_handle = *pointer;
+        on_handle.pos = space.view.to_screen(place);
+        self.hold(Some(Grab { offset: on_handle.pos - pointer.pos, icon: grab::icon(handle) }));
+        // Exactly on its handle: a neighbour of a small frame's must not take the press.
+        let slop = std::mem::replace(&mut cx.slop, 0.1);
+        let action = self.annotate.press(&on_handle, cx);
+        cx.slop = slop;
+        if action != ToolAction::Claimed {
+            self.hold(None);
+        }
+        action
+    }
+
+    /// `pointer` as the gesture under way sees it.
+    fn shifted(&self, pointer: &ToolPointer) -> ToolPointer {
+        let mut shifted = *pointer;
+        if let Some(grab) = self.held() {
+            shifted.pos += grab.offset;
+        }
+        shifted
     }
 
     /// The tool a press no comment takes goes on to: the text selection, or Fill & Sign's placing.
@@ -204,6 +258,9 @@ fn rgb8(color: pdfcraft_engine::Rgb) -> [u8; 3] {
 
 impl CanvasTool for CommentsTool<'_> {
     fn each_pass(&mut self, cx: &mut ToolContext<'_>) {
+        if cx.gesture_id().is_none() {
+            self.hold(None);
+        }
         // The page the tool works on follows the pointer between gestures.
         if cx.gesture_id().is_none()
             && self.annotate.drawing().is_empty()
@@ -255,6 +312,7 @@ impl CanvasTool for CommentsTool<'_> {
 
     fn press(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) -> ToolAction {
         *self.pressed = false;
+        self.hold(None);
         if self.paste.is_some() {
             // A click places the bundle, centred where it is clicked, on the page under it; a right-click lets it
             // go. Nothing else on the page takes the press.
@@ -284,7 +342,7 @@ impl CanvasTool for CommentsTool<'_> {
             self.annotate.page = page;
             self.annotate.annotations = if self.hidden { Vec::new() } else { self.annotations(page) };
         }
-        let action = self.annotate.press(pointer, cx);
+        let action = self.press_annotation(pointer, cx);
         *self.pressed = action != ToolAction::Ignored;
         // A press on no comment passes through to the tool beneath (`EmptyPress::PassThrough`): it leaves the comments
         // selected only while Shift or Cmd adds to the selection. A press that began off the pages is no page's and
@@ -308,7 +366,7 @@ impl CanvasTool for CommentsTool<'_> {
 
     fn drag(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) {
         if self.annotating() {
-            self.annotate.drag(pointer, cx);
+            self.annotate.drag(&self.shifted(pointer), cx);
         } else if let Some(beneath) = self.beneath.as_mut() {
             beneath.drag(pointer, cx);
         }
@@ -316,15 +374,16 @@ impl CanvasTool for CommentsTool<'_> {
 
     fn release(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) {
         if self.annotating() {
-            self.annotate.release(pointer, cx);
+            self.annotate.release(&self.shifted(pointer), cx);
         } else if let Some(beneath) = self.beneath.as_mut() {
             beneath.release(pointer, cx);
         }
+        self.hold(None);
         *self.pressed = false;
     }
 
     fn hover(&mut self, pointer: &ToolPointer, cx: &mut ToolContext<'_>) {
-        self.annotate.hover(pointer, cx);
+        self.annotate.hover(&self.shifted(pointer), cx);
         if let Some(beneath) = self.beneath.as_mut() {
             beneath.hover(pointer, cx);
         }
@@ -336,6 +395,7 @@ impl CanvasTool for CommentsTool<'_> {
         } else if let Some(beneath) = self.beneath.as_mut() {
             beneath.cancel(reason, cx);
         }
+        self.hold(None);
         *self.pressed = false;
     }
 
@@ -384,6 +444,14 @@ impl CanvasTool for CommentsTool<'_> {
     fn cursor(&self, cx: &ToolContext<'_>) -> Cursor {
         if self.paste.is_some() && cx.pointer.is_some_and(|p| self.page_under(p.pos).is_some()) {
             return Cursor::System(CursorIcon::Grabbing);
+        }
+        if let Some(grab) = self.held() {
+            return Cursor::System(grab.icon);
+        }
+        if !self.annotating()
+            && let Some((handle, _)) = cx.pointer.and_then(|p| self.grabbed(p.pos, cx))
+        {
+            return Cursor::System(grab::icon(handle));
         }
         let own = self.annotate.cursor(cx);
         if self.annotating() {

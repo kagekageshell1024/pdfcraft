@@ -31,6 +31,8 @@ mod bridge;
 pub(crate) mod colours;
 mod composer;
 mod geometry;
+/// PdfCraft JA: where a press on the selected comment resizes it.
+mod grab;
 /// PdfCraft JA: line styles (docs/my-fork/line-styles.md).
 pub(crate) mod line_style_ui;
 mod menu;

@@ -14,6 +14,7 @@ use craft::review::ui::AnnotateTool;
 use craft::review::{Annotation as Marked, AnnotationEdit, AnnotationId, AnnotationKind, HandleRule, Placement, ThreadId};
 
 use super::geometry::{CARET_SIZE, frame, on_text, reshapable, resizable};
+use super::grab;
 use super::popups::has_popup;
 use super::state::{CommentView, Composer, ComposerKind, PageCx};
 use super::{Annotation, CommentPrefs, CommentTool, DocInfo, Edit, LineEnding, NewAnnotation, PageInfo, QuickTool, Shape, tool_for_default};
@@ -425,9 +426,14 @@ pub(crate) fn parts(
         .iter()
         .filter_map(|r| Some(egui::Rect::from_two_pos(map.to_screen(page, Point::new(r.x0, r.y0))?, map.to_screen(page, Point::new(r.x1, r.y1))?)))
         .collect();
-    let icon = match annotate.cursor_at(at, tolerance, icon_side) {
-        Cursor::System(icon) => icon,
-        _ => CursorIcon::Default,
+    // PdfCraft JA: the arrow shows where the tool's press resizes (`grab`), and elsewhere what its press does within
+    // its own slop, not within the wider `tolerance` a hover picks a comment at.
+    let icon = match grab::handle_at(annotate, at, map.doc_len(1.0), icon_side) {
+        Some((handle, _)) => grab::icon(handle),
+        None => match annotate.cursor_at(at, tolerance.min(map.doc_len(grab::SLOP)), icon_side) {
+            Cursor::System(icon) => icon,
+            _ => CursorIcon::Default,
+        },
     };
     let index = key_of(id).1;
     let owner = Owner::Comment { index };

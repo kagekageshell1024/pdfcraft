@@ -173,6 +173,8 @@ pub struct CommentView {
     /// The annotation tool took the open press (it did not answer `Ignored`): the drag, release and cancel are its,
     /// not the text selection's.
     pub(crate) tool_pressed: bool,
+    /// PdfCraft JA: the resize under way that began on the frame's band (`grab`).
+    pub(crate) grab: Option<super::grab::Grab>,
     /// Snapshot of `(page, index)` comment slot identity from the last `DocInfo`, used to detect
     /// when an edit removes or shifts `/Annots` entries under an active selection or editor.
     pub(crate) slots: std::collections::HashMap<(usize, usize), CommentSlot>,

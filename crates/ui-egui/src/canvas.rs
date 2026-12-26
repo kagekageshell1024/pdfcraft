@@ -1044,7 +1044,13 @@ fn page_parts_of(ui: &mut egui::Ui, body: &PageBody<'_>, session: &mut PageSessi
         if cx.tool == QuickTool::Select
             || cx.unobstructed && session.comments.tool.in_flight().is_none() && session.comments.tool.drawing().is_empty()
         {
-            parts.extend(comments::parts(cx.info, &map, cx.prefs, cx.tool, pointer, &session.comments.tool, tolerance, icon_side, on_link));
+            let under = comments::parts(cx.info, &map, cx.prefs, cx.tool, pointer, &session.comments.tool, tolerance, icon_side, on_link);
+            // PdfCraft JA: a resize keeps its arrow until the release, whatever the pointer passes over.
+            let held = session.comments.grab.map(|grab| grab.icon);
+            parts.extend(under.into_iter().map(|part| match held {
+                Some(icon) => part.cursor(icon),
+                None => part,
+            }));
         }
     }
     // Fields take the page's presses under Select only: another tool's press over a field is the tool's (a new

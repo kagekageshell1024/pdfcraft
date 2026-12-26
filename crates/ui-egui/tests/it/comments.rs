@@ -1485,6 +1485,40 @@ fn a_shape_just_drawn_resizes_from_its_handles_without_the_select_tool() {
     assert_eq!(comments(&h).len(), 2, "a drag inside the rectangle draws a second one");
 }
 
+/// PdfCraft JA: the resize arrow shows along a selected shape's whole frame, a little outside it too, and a drag there
+/// resizes that side by what the pointer moved, without a jump; the middle still moves the shape.
+#[test]
+fn a_selected_shape_resizes_from_anywhere_along_its_frame() {
+    let mut h = visible_page_harness(|app| app.set_option(&egui::Context::default(), "quick", "square").unwrap());
+    drag_pt(&mut h, (40.0, 100.0), (140.0, 40.0));
+    h.state_mut().set_option(&egui::Context::default(), "quick", "select").unwrap();
+    h.run_steps(3);
+    let start = comments(&h)[0].rect;
+    let along = start[1] + (start[3] - start[1]) * 0.3;
+    for out in [6.0, -4.0] {
+        assert_eq!(h.state().views[0].session.comments.selection(), vec![(0, 0)], "the rectangle is selected");
+        let before = comments(&h)[0].rect;
+        let from = at(&h, before[2], along) + egui::vec2(out, 0.0);
+        h.hover_at(from);
+        h.run_steps(2);
+        assert_eq!(h.output().platform_output.cursor_icon, egui::CursorIcon::ResizeHorizontal, "{out} px off the right side");
+        let to = from + (at(&h, 20.0, 0.0) - at(&h, 0.0, 0.0));
+        drag(&mut h, from, to);
+        let r = comments(&h)[0].rect;
+        assert!((r[2] - (before[2] + 20.0)).abs() < 1.0, "the side follows the pointer, {out}: {before:?} → {r:?}");
+        assert!((r[0] - before[0]).abs() < 1.0 && (r[1] - before[1]).abs() < 1.0 && (r[3] - before[3]).abs() < 1.0, "only it: {before:?} → {r:?}");
+    }
+    let before = comments(&h)[0].rect;
+    let middle = ((before[0] + before[2]) / 2.0, (before[1] + before[3]) / 2.0);
+    let over = at(&h, middle.0, middle.1);
+    h.hover_at(over);
+    h.run_steps(2);
+    assert_eq!(h.output().platform_output.cursor_icon, egui::CursorIcon::Move);
+    drag_pt(&mut h, middle, (middle.0 - 10.0, middle.1 + 10.0));
+    let r = comments(&h)[0].rect;
+    assert!((r[0] - (before[0] - 10.0)).abs() < 1.0 && (r[2] - (before[2] - 10.0)).abs() < 1.0, "it moved whole: {before:?} → {r:?}");
+}
+
 /// Row of `panel_and_card_actions_become_engine_edits`: the panel's add box and a card's reply box
 /// give the engine an `Add` and a `Reply`.
 fn panel_posts_comment_and_reply_row() {

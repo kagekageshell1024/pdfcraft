@@ -135,6 +135,10 @@
 - 「PDFを編集」の間、ページの画像一覧と入力用フォントを文書が変わるまで使い回す（`crates/engine/src/page_reads.rs`。
   `Document::page_images` と `text_editor_fonts` がこれを通る）。本家は画面を描くたびに読み直すので、
   図面のように中身の多いページでは操作のたびに 0.3 秒ほど待たされます
+- 選んだ注釈（テキストボックス・図形）の拡大縮小を、枠の辺全体と角のまわりで始められるようにする
+  （`crates/ui-egui/src/tools/comments/grab.rs`。`tool.rs` の `press_annotation`・`cursor` と `bridge.rs` の `parts`、
+  `canvas.rs` から使う）。本家は8つの点から3ポイント以内だけが拡大縮小で、矢印は8ポイント以内で出るので、
+  矢印が出ていても移動になることがあります。craft-libs は変えていません
 - 操作まわりの直し（どれも `crates/ui-egui/src/` の `PdfCraft JA` と書いた部分）:
   - 検索バーの上下ボタンと F3・Ctrl+G（`commands.rs` の `find.next`・`find.previous`）
   - 文書にヘッダーとフッターが1つだけのとき、「更新」は全ページを対象にする（`dialogs/marks_ui.rs` の `reach_every_page`）。
