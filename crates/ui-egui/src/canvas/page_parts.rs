@@ -39,6 +39,8 @@ pub(crate) enum Owner {
     Frame { block: usize, side: usize },
     /// Added text or a picture placed on the page, by its index among the page's.
     Added { index: usize },
+    /// PdfCraft JA: the left (0) or right (1) side of the selected added text's frame, by the text's index.
+    AddedSide { index: usize, side: usize },
     /// The sign tab on an empty signature field a click would sign, by the field's index in the form.
     SignTab { field: usize },
     /// A signed signature's validation badge, by its index on the page: shows the verdict tooltip on hover.
@@ -59,6 +61,7 @@ pub(crate) fn control_id(view_key: u64) -> egui::Id {
 }
 const FRAME: PartKey = PartKey::new("frame");
 const ADDED: PartKey = PartKey::new("added");
+const ADDED_SIDE: PartKey = PartKey::new("added_side");
 const SIGN_TAB: PartKey = PartKey::new("sign_tab");
 const BADGE: PartKey = PartKey::new("badge");
 
@@ -93,6 +96,7 @@ impl Owner {
             Owner::Objects { index } => (OBJECTS, pack(page, index)?),
             Owner::Frame { block, side } => (FRAME, pack(page, block.checked_shl(2)? | (side & 3))?),
             Owner::Added { index } => (ADDED, pack(page, index)?),
+            Owner::AddedSide { index, side } => (ADDED_SIDE, pack(page, index.checked_mul(2)? | (side & 1))?),
             Owner::SignTab { field } => (SIGN_TAB, pack(page, field)?),
             Owner::Badge { index } => (BADGE, pack(page, index)?),
         };
@@ -116,6 +120,7 @@ impl Owner {
             OBJECTS => paged(Owner::Objects { index: low }),
             FRAME => paged(Owner::Frame { block: low >> 2, side: low & 3 }),
             ADDED => paged(Owner::Added { index: low }),
+            ADDED_SIDE => paged(Owner::AddedSide { index: low >> 1, side: low & 1 }),
             SIGN_TAB => paged(Owner::SignTab { field: low }),
             BADGE => paged(Owner::Badge { index: low }),
             _ => None,

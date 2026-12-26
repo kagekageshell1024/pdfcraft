@@ -139,9 +139,9 @@
   （`crates/ui-egui/src/tools/comments/grab.rs`。`tool.rs` の `press_annotation`・`cursor` と `bridge.rs` の `parts`、
   `canvas.rs` から使う）。本家は8つの点から3ポイント以内だけが拡大縮小で、矢印は8ポイント以内で出るので、
   矢印が出ていても移動になることがあります。craft-libs は変えていません
-- 「PDFを編集」の枠を、辺の少し内側からも拡大縮小できるようにする（画像 `edit_text_ui/image.rs` と追加した文字
-  `content_ui.rs` は `with_edge_band`）。入力中・選択中の段落は、枠の左右をドラッグすると幅が変わる（`object_ui.rs` の
-  `widens`・`stretched`、`edit_text_ui.rs` の `rewrap_to`）。本家は枠のどこを引いても移動なので、本家のテスト
+- 「PDFを編集」の枠を、辺の少し内側からも拡大縮小できるようにする（画像は `edit_text_ui/image.rs` の
+  `with_edge_band`、追加した文字は `content_ui/sides.rs` の左右の辺 `Owner::AddedSide`）。
+  入力中・選択中の段落は、枠の左右をドラッグすると幅が変わる（`object_ui.rs` の `widens`・`stretched`、`edit_text_ui.rs` の `rewrap_to`）。本家は枠のどこを引いても移動なので、本家のテスト
   `an_open_paragraphs_frame_takes_the_box_beside_its_text` のカーソルの確認は書き直しています
 - 「PDFを編集」で枠ごと選んだ文字（複数も可）の色をまとめて変える（`crates/engine/src/text_colour.rs` の
   `Edit::RecolourText`、`crates/ui-egui/src/panels/text_colour.rs`）

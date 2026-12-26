@@ -617,6 +617,10 @@ pub(crate) fn edit_text_press(
             let edit_on_click = matches!(tool, QuickTool::AddText | QuickTool::EditText);
             crate::tools::content_ui::added_press(session, doc, pages, press, edit_on_click)
         }
+        Owner::AddedSide { index, side } => {
+            let edit_on_click = matches!(tool, QuickTool::AddText | QuickTool::EditText);
+            crate::tools::content_ui::sides::press(session, doc, pages, press, (index, side), edit_on_click)
+        }
         Owner::Picture { .. } => crate::tools::edit_text_ui::picture_press(session, doc, press, geo),
         Owner::Comment { .. }
         | Owner::Link { .. }

@@ -268,6 +268,7 @@ fn texts_selected_together_take_one_colour_in_one_step() {
     s.apply(a, Edit::AddText { page: 0, text }).unwrap();
     let colours = |s: &Session| {
         let doc = s.get(a).unwrap();
+        // The page's paragraphs list the added text too, as what it draws: both must show its colour.
         let mut all: Vec<(String, [f64; 3])> = doc.text_blocks(0).iter().map(|b| (b.text.clone(), b.color)).collect();
         all.extend(doc.added().iter().filter_map(|a| match &a.content {
             crate::AddedContent::Text(t) => Some((t.text.clone(), t.color)),
@@ -277,7 +278,7 @@ fn texts_selected_together_take_one_colour_in_one_step() {
         all
     };
     let before = colours(&s);
-    assert_eq!(before.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["Added", "One", "Three", "Two"]);
+    assert_eq!(before.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["Added", "Added", "One", "Three", "Two"]);
     let objects: Vec<_> =
         s.get(a).unwrap().editable_objects(0).unwrap().into_iter().filter(|o| o.text.as_deref() != Some("Three")).map(|o| o.target).collect();
     assert!(objects.iter().any(|t| t.kind == ObjectKind::Image));

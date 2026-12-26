@@ -1126,7 +1126,7 @@ fn route_press(
         if cx.tool == QuickTool::EditText && cx.can_modify {
             // Paragraphs, added text and an open paragraph's frame have no menu: the picture under them takes the
             // right-click (the user's ruling).
-            if matches!(owner, Owner::Paragraph { .. } | Owner::Added { .. } | Owner::Frame { .. })
+            if matches!(owner, Owner::Paragraph { .. } | Owner::Added { .. } | Owner::AddedSide { .. } | Owner::Frame { .. })
                 && let Some(start) = press.phase.start()
                 && let Some(index) = picture_under(parts, press.page, start.origin)
             {
@@ -1169,7 +1169,7 @@ fn route_press(
             };
             // Added text and the objects selected together lie over the comments: a right-click on them
             // reaches no comment under them and leaves the selection cleared.
-            let over_comments = matches!(owner, Owner::Added { .. } | Owner::Objects { .. } | Owner::Frame { .. });
+            let over_comments = matches!(owner, Owner::Added { .. } | Owner::AddedSide { .. } | Owner::Objects { .. } | Owner::Frame { .. });
             if held || tool_takes_it || matches!(press.owner, Owner::Comment { .. }) {
                 comments::context_anchor(&page_cx, &mut session.comments, start.origin);
             } else if over_comments {
@@ -1241,7 +1241,12 @@ fn route_press(
         // PLAN: assumed `prepare::tool::field_press(session, form, press)` (pdf-forms-w9).
         Owner::PrepareField { .. } => crate::prepare::tool::field_press(session, cx.form, press),
         // The Edit text families' presses, a modified press first taking it for the objects selected together.
-        Owner::Paragraph { .. } | Owner::Added { .. } | Owner::Picture { .. } | Owner::Objects { .. } | Owner::Frame { .. } => {
+        Owner::Paragraph { .. }
+        | Owner::Added { .. }
+        | Owner::AddedSide { .. }
+        | Owner::Picture { .. }
+        | Owner::Objects { .. }
+        | Owner::Frame { .. } => {
             if let Some(edit) = page_tools::edit_text_press(session, cx.doc, cx.info, press, body.pages, geo, cx.tool) {
                 session.pending_edit = Some(edit);
             }
@@ -1499,15 +1504,7 @@ fn page_body(ui: &mut egui::Ui, body: &PageBody<'_>, callbacks: &mut PageCallbac
         let edits = [
             crate::edit_text_ui::picture_controls(ui, body, session, cx.doc, cx.info, geo),
             crate::object_ui::object_controls(ui, body, session, cx.info, parts_out.press.as_slice(), geo),
-            crate::content_ui::content_controls(
-                ui,
-                body,
-                session,
-                cx.doc,
-                added_hovered,
-                cx.view_key,
-                matches!(cx.tool, QuickTool::AddText | QuickTool::EditText),
-            ),
+            crate::content_ui::content_controls(ui, body, session, cx.doc, added_hovered, cx.view_key),
             crate::edit_text_ui::paragraph_controls(ui, body, session, cx.doc, parts_out, geo, cx.tool == QuickTool::AddText),
         ];
         // One edit per pass, the first control's that made one, as each control's own `or` keeps its first.

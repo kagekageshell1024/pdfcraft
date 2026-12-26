@@ -16,7 +16,8 @@ pub(super) fn section(app: &mut PdfCraftApp, ui: &mut egui::Ui) -> bool {
     let Some(colours) = shown else { return false };
     let current = colours.first().copied().filter(|first| colours.iter().all(|c| c == first));
     let title = if crate::i18n::current().code() == "ja" { "文字の色" } else { "Text colour" };
-    let pick = Section::fixed(title.to_string()).show(ui, |ui, _| palette(ui, title, current, "edit.selected-text-colour", &app.recent_colours)).inner;
+    let pick =
+        Section::fixed(title.to_string()).show(ui, |ui, _| palette(ui, title, current, "edit.selected-text-colour", &app.recent_colours)).inner;
     let Some(pick) = pick else { return true };
     if let Some(request) = pick.request {
         // The document that asked: another may be in front when the picker answers.

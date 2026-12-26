@@ -37,6 +37,8 @@ use crate::canvas::PageSession;
 use crate::canvas::page_parts::{Owner, PageLayer, PagePart, PagePress};
 use crate::edit_text_ui::{Typed, TypingHistory};
 
+pub(crate) mod sides;
+
 /// The first character of a draft that can't be drawn, as the engine decides it (it refuses
 /// such text, #125): outside the standard fonts and not shaped with the Arabic face.
 pub(crate) fn undrawable(d: &TextDraft, memo: &UndrawableMemo) -> Option<char> {
@@ -455,13 +457,17 @@ fn on_page(added: &[Added], page: usize) -> Vec<(usize, &Added)> {
 pub(crate) fn page_parts(session: &PageSession, doc: &Document, page: usize, placed: &PlacedPage) -> Vec<PagePart> {
     let Some(frame) = PageFrame::of(placed, &doc.info) else { return Vec::new() };
     let draft = session.content.draft.as_ref().filter(|d| d.page == page).and_then(|d| d.index);
-    on_page(doc.added(), page)
+    let items = on_page(doc.added(), page);
+    // PdfCraft JA: the selected text's sides change its width.
+    let sides = sides::parts(&session.content, &items, &frame, placed);
+    items
         .into_iter()
         .filter(|(i, a)| matches!(a.content, AddedContent::Text(_)) && draft != Some(*i))
         .map(|(index, a)| {
             let shape = HitShape::Rect(frame.screen_rect(a.content.rect()).expand(2.0));
             PagePart::new(Owner::Added { index }, page, shape, PageLayer::Placed).cursor(CursorIcon::Move)
         })
+        .chain(sides)
         .collect()
 }
 
@@ -507,7 +513,16 @@ pub(crate) fn added_press(session: &mut PageSession, doc: &Document, pages: &[Pl
             if start.clicks < 2 && !edit_on_click {
                 return None;
             }
-            open_text(cv, added, page, index, text)
+            // Text that can't be drawn stays where it is being typed (#125).
+            if cv.hold_blocked() || cv.draft.as_ref().is_some_and(|d| d.page == page && d.index == Some(index)) {
+                return None;
+            }
+            let typed = cv.finish_draft(added);
+            let mut draft = TextDraft::new(page, Some(index), text.rect, text.text.clone(), text.clone());
+            draft.focus = true;
+            cv.draft = Some(draft);
+            cv.selected = Some((page, index));
+            typed
         }
         PressPhase::Cancel { .. } => {
             cv.preview = None;
@@ -515,20 +530,6 @@ pub(crate) fn added_press(session: &mut PageSession, doc: &Document, pages: &[Pl
         }
         _ => None,
     }
-}
-
-/// Opens item `index` of `page`'s added content, `text`, for typing. The edit that ends the text typed before.
-fn open_text(cv: &mut ContentView, added: &[Added], page: usize, index: usize, text: &AddedText) -> Option<Edit> {
-    // Text that can't be drawn stays where it is being typed (#125).
-    if cv.hold_blocked() || cv.draft.as_ref().is_some_and(|d| d.page == page && d.index == Some(index)) {
-        return None;
-    }
-    let typed = cv.finish_draft(added);
-    let mut draft = TextDraft::new(page, Some(index), text.rect, text.text.clone(), text.clone());
-    draft.focus = true;
-    cv.draft = Some(draft);
-    cv.selected = Some((page, index));
-    typed
 }
 
 /// Add text: a press on a page that nothing else holds starts a new box there, keeping the box being
@@ -704,7 +705,6 @@ pub(crate) fn content_controls(
     doc: &Document,
     hovered: Option<(usize, usize)>,
     view_key: u64,
-    edit_on_click: bool,
 ) -> Option<Edit> {
     if session.content.draft.is_none() {
         session.content.drawn = None;
@@ -713,7 +713,7 @@ pub(crate) fn content_controls(
     for placed in body.pages {
         let Some(frame) = PageFrame::of(placed, &doc.info) else { continue };
         let hover = hovered.filter(|(page, _)| *page == placed.page).map(|(_, index)| index);
-        let resized = item_controls(ui, body, session, doc, &frame, hover, edit_on_click);
+        let resized = item_controls(ui, body, session, doc, &frame, hover);
         let typed = draft_session(ui, body, session, doc, placed, &frame, view_key);
         edit = edit.or(resized).or(typed);
     }
@@ -741,7 +741,6 @@ fn item_controls(
     doc: &Document,
     frame: &PageFrame,
     hovered: Option<usize>,
-    edit_on_click: bool,
 ) -> Option<Edit> {
     let page = frame.page;
     let items = on_page(doc.added(), page);
@@ -763,9 +762,7 @@ fn item_controls(
         .with_aspect_linked(false)
         .with_allow(BoxAllow::new(false, false, false).with_warp(false))
         .with_min_side(4.0)
-        .with_handles(BoxHandles::Corners)
-        // PdfCraft JA: a side resizes from just inside the box too.
-        .with_edge_band(crate::edit_text_ui::RESIZE_REACH);
+        .with_handles(BoxHandles::Corners);
     let state = BoxState::from_rect(doc_rect(&body.view, frame, shown));
     let out = TransformBox::text_frame(tl!("Added text frame"), Bind::given(state), doc_rect(&body.view, frame, applied))
         .rules(rules)
@@ -788,13 +785,6 @@ fn item_controls(
         session.content.preview = None;
     } else if let Some(live) = events.value() {
         session.content.preview = Some(Preview { page, index, rect: display_rect(&body.view, frame, live), resizing: true });
-    } else if edit_on_click
-        && let Some((_, point)) = out.clicked
-        && frame.screen_rect(applied).contains(body.view.to_screen(point))
-        && let AddedContent::Text(text) = &item.content
-    {
-        // PdfCraft JA: a click on a side, inside the box, opens the text as one on its middle does.
-        return open_text(&mut session.content, doc.added(), page, index, text);
     }
     None
 }
