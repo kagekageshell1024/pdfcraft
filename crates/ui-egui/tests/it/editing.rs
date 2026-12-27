@@ -5904,6 +5904,11 @@ fn a_paragraph_selected_by_its_frame_takes_a_colour() {
     assert!(h.execute("edit.undo"));
     h.run_steps(4);
     assert!((block(&h).size - before.size).abs() < 0.01, "one undo brings the size back");
+    for expected in [red.color, before.color] {
+        assert!(h.execute("edit.undo"));
+        h.run_steps(4);
+        assert_eq!(block(&h).color, expected, "one undo step for each colour");
+    }
 }
 
 /// Contributor-original text, with an off-origin CropBox. Keep the moving paragraph last in

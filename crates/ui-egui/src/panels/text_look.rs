@@ -14,7 +14,7 @@ use pdfcraft_engine::{Edit, Rgb};
 use super::PdfCraftApp;
 use crate::QuickTool;
 use crate::colour_picker::PickerHost;
-use crate::comments::colours::{PalettePick, RecentColours, to_rgb};
+use crate::comments::colours::{PalettePick, RecentColours, same_colour, to_rgb};
 use crate::comments::palette;
 
 /// The sizes a text in the page takes, in points; a comment's stop at the 400 Comment Properties allows.
@@ -43,7 +43,11 @@ fn rows(ui: &mut egui::Ui, key: &str, looks: &[(Rgb, f64)], sizes: std::ops::Ran
     let shown = Section::fixed(label("プロパティ", "Properties").to_string()).show(ui, |ui, _| {
         let title = label("文字の色", "Text colour");
         Text::new(title.to_string()).shade(Shade::Muted).show(ui);
-        let colour = palette(ui, title, shared(looks.iter().map(|l| l.0)), key, recent);
+        let now = shared(looks.iter().map(|l| l.0));
+        let mut colour = palette(ui, title, now, key, recent);
+        // A click picks its swatch twice, on the press and on the release: the second is the colour the texts have by then,
+        // and would be a second step to undo.
+        colour.picked = colour.picked.filter(|c| now.is_none_or(|now| !same_colour(&now, c)));
         let title = label("文字サイズ", "Font size");
         let now = shared(looks.iter().map(|l| l.1));
         let field = Field::new(title.to_string()).show(ui, |ui, _| {
