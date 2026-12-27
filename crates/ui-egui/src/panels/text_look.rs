@@ -140,7 +140,15 @@ fn restyle_boxes(app: &mut PdfCraftApp, ctx: &egui::Context, color: Option<Rgb>,
             app.apply_edit(ctx, edits.remove(0));
         }
         _ => {
-            app.apply_edit(ctx, Edit::Batch { label: "Change comment properties".into(), edits });
+            // A batch drops the selection, since it can renumber comments; these edits don't, and the next one is for the
+            // same boxes.
+            let view = app.active;
+            let keys = view.and_then(|i| app.views.get(i)).map(|v| v.session.comments.selection()).unwrap_or_default();
+            if app.apply_edit(ctx, Edit::Batch { label: "Change comment properties".into(), edits })
+                && let Some(view) = view.and_then(|i| app.views.get_mut(i))
+            {
+                view.session.comments.select_keys(&keys);
+            }
         }
     }
 }
