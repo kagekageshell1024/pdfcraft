@@ -13744,16 +13744,8 @@ fn a_rewritten_paragraph_keeps_the_rendering_mode_stroke_and_width_set_inside_it
 fn a_chosen_colour_reaches_the_outline_of_stroked_text() {
     let red = Some([1.0, 0.0, 0.0]);
     let whole = BlockStyle { color: red, ..Default::default() };
-    let letters = text::RangeStyle {
-        range: 0..4,
-        family: None,
-        resource: None,
-        size: None,
-        color: red,
-        underline: None,
-        char_spacing: None,
-        scale: None,
-    };
+    let letters =
+        text::RangeStyle { range: 0..4, family: None, resource: None, size: None, color: red, underline: None, char_spacing: None, scale: None };
     let part = BlockStyle { ranges: vec![letters], ..Default::default() };
     for (content, stroke) in [
         ("BT /F1 72 Tf 2 Tr 0 g 0 G 2 w 40 400 Td (BOLD) Tj ET\n", "1 0 0 RG"),

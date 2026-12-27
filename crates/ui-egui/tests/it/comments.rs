@@ -1684,7 +1684,7 @@ fn shapes_take_a_fill_colour_from_the_quick_bar_and_properties() {
 /// shows neither.
 #[test]
 fn the_left_panel_restyles_the_selected_text_boxes() {
-    let mut h = harness(|_| {});
+    let mut h = harness(|app| app.set_option(&egui::Context::default(), "left", "open").unwrap());
     for y in [40.0, 120.0] {
         let shape = pdfcraft_engine::Shape::TextBox { rect: [40.0, y, 200.0, y + 40.0], font_size: 12.0 };
         let style = pdfcraft_engine::Style::default_for(&shape);

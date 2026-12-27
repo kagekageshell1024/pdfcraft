@@ -3,7 +3,7 @@
 //! text boxes (callouts and typewriter text too), whatever tool the panel shows.
 
 use craft::behavior::Mixed;
-use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, Show as _, ShowContainer as _};
 use craft::ui::display::{Shade, Text};
 use craft::ui::form::Field;
 use craft::ui::runtime::env::UnitKind;
@@ -47,8 +47,9 @@ fn rows(ui: &mut egui::Ui, key: &str, looks: &[(Rgb, f64)], sizes: std::ops::Ran
         let title = label("文字サイズ", "Font size");
         let now = shared(looks.iter().map(|l| l.1));
         let field = Field::new(title.to_string()).show(ui, |ui, _| {
-            let mut value = now.map_or(Mixed::Mixed, |size| Mixed::Same(Some(size)));
-            NumberField::new(title.to_string(), Bind::bound_mixed(&mut value)).unit_kind(UnitKind::Points).range(sizes.clone()).show(ui).edit
+            // The page's value in, the final one out: a value written each pass would undo the typing.
+            let value = now.map_or(Mixed::Mixed, |size| Mixed::Same(Some(size)));
+            NumberField::new(title.to_string(), Bind::given(value)).unit_kind(UnitKind::Points).range(sizes.clone()).show(ui).edit
         });
         let typed = field.inner.as_ref().and_then(|edit| edit.events.committed()).copied().flatten();
         let size = typed.map(|v| v.clamp(*sizes.start(), *sizes.end())).filter(|v| now.is_none_or(|now| (now - v).abs() > 0.005));
