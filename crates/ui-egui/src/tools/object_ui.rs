@@ -34,6 +34,8 @@ pub(crate) struct ObjectSelection {
     selected: Vec<EditableObject>,
     /// Expected geometry after our own edit, for remapping indexes that grouping can change.
     pending: Option<Vec<EditableObject>>,
+    /// PdfCraft JA: our own edit gave the texts another size, so their boxes differ from `pending`'s.
+    resized: bool,
     pub notice: Option<String>,
     input_blocked: bool,
     /// A paragraph (page, block) to select once the document is at hand: Esc in the inline
@@ -122,6 +124,7 @@ impl ObjectSelection {
             return;
         }
         let generation = doc.edit_generation();
+        let resized = std::mem::take(&mut self.resized);
         if self.generation != Some(generation) {
             self.cache.clear();
             self.shapes.clear();
@@ -134,6 +137,11 @@ impl ObjectSelection {
                     // PdfCraft JA: a shape keeps its number.
                     if old.target.kind == ObjectKind::Shape {
                         out.push(self.shape_object(doc, page, old.target)?);
+                        continue;
+                    }
+                    // PdfCraft JA: a text given another size is known by its words.
+                    if resized {
+                        out.push(resized_object(&inventory, &old, &out)?);
                         continue;
                     }
                     let mut matches = inventory.iter().filter(|o| {
@@ -180,33 +188,34 @@ impl ObjectSelection {
         Edit::MoveObjects { page, objects: self.selected.iter().map(|o| o.target).collect(), offset }
     }
 
-    /// PdfCraft JA: the colours of the texts among the objects selected together, those known without reading the page
-    /// again. `None` with no text among them.
-    pub(crate) fn text_colours(&self, session: &PageSession, doc: &Document) -> Option<Vec<[f64; 3]>> {
+    /// PdfCraft JA: the colours and sizes of the texts among the objects selected together, those known without reading
+    /// the page again. `None` with no text among them.
+    pub(crate) fn text_looks(&self, session: &PageSession, doc: &Document) -> Option<Vec<([f64; 3], f64)>> {
         let page = self.page?;
         let blocks = session.edit_lines.get(&page).map_or(&[][..], |(_, blocks)| blocks.as_slice());
         let mut any = false;
-        let mut colours = Vec::new();
+        let mut looks = Vec::new();
         for o in &self.selected {
-            let colour = match o.target.kind {
-                ObjectKind::Text => blocks.get(o.target.index).map(|b| b.color),
+            let look = match o.target.kind {
+                ObjectKind::Text => blocks.get(o.target.index).map(|b| (b.color, b.size)),
                 ObjectKind::Added => match doc.added().iter().filter(|a| a.page == page).nth(o.target.index).map(|a| &a.content) {
-                    Some(pdfcraft_engine::AddedContent::Text(text)) => Some(text.color),
+                    Some(pdfcraft_engine::AddedContent::Text(text)) => Some((text.color, text.size)),
                     _ => continue,
                 },
                 _ => continue,
             };
             any = true;
-            colours.extend(colour);
+            looks.extend(look);
         }
-        any.then_some(colours)
+        any.then_some(looks)
     }
 
-    /// PdfCraft JA: the texts among the objects selected together painted in `color`. The selection stays.
-    pub(crate) fn recolour(&mut self, color: [f64; 3]) -> Option<Edit> {
+    /// PdfCraft JA: the texts among the objects selected together given `color`, `size` or both. The selection stays.
+    pub(crate) fn restyle(&mut self, color: Option<[f64; 3]>, size: Option<f64>) -> Option<Edit> {
         let (page, objects) = self.selection()?;
         self.pending = Some(self.selected.clone());
-        Some(Edit::RecolourText { page, objects, color })
+        self.resized = size.is_some();
+        Some(Edit::RestyleText { page, objects, color, size })
     }
 
     /// The objects of `page` that can be selected together, as `doc.editable_objects` lists them, or
@@ -217,6 +226,17 @@ impl ObjectSelection {
         }
         self.cache.entry(page).or_insert_with(|| doc.editable_objects(page)).clone()
     }
+}
+
+/// PdfCraft JA: the object of `inventory` that `old` became when its text took another size: the nearest one with the same
+/// words, however they wrap now, not among those `taken`.
+fn resized_object(inventory: &[EditableObject], old: &EditableObject, taken: &[EditableObject]) -> Option<EditableObject> {
+    let words = |o: &EditableObject| o.text.as_deref().unwrap_or_default().split_whitespace().collect::<String>();
+    let apart = |o: &EditableObject| (o.rect[0] - old.rect[0]).abs() + (o.rect[3] - old.rect[3]).abs();
+    let wanted = words(old);
+    let same = |o: &&EditableObject| o.target.kind == old.target.kind && o.content_type == old.content_type && words(o) == wanted;
+    let free = inventory.iter().filter(same).filter(|o| taken.iter().all(|t| t.target != o.target));
+    free.min_by(|a, b| apart(a).total_cmp(&apart(b))).cloned()
 }
 
 fn screen(xf: &PageXform, info: &DocInfo, page: usize, object: &EditableObject) -> Rect {

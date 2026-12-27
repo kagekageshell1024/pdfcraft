@@ -306,7 +306,7 @@ impl Edit {
             Edit::SetFieldScript { name, .. } => Label::with("Edit script of {name}", name.as_str()),
             Edit::SetDocumentScript { script: None, .. } => Label::of("Delete document JavaScript"),
             Edit::SetDocumentScript { .. } => Label::of("Edit document JavaScript"),
-            Edit::EditTextLine { .. } | Edit::EditTextBlock { .. } | Edit::RecolourText { .. } => Label::of("Edit text"),
+            Edit::EditTextLine { .. } | Edit::EditTextBlock { .. } | Edit::RestyleText { .. } => Label::of("Edit text"),
             Edit::PrepareText { .. } => Label::of("Prepare grouped text"),
             Edit::RegisterTextFont { .. } => Label::of("Load document font"),
             Edit::MoveObjects { objects, .. } => plural("Move object", "Move objects", objects.len()),

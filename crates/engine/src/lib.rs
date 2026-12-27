@@ -69,10 +69,10 @@ mod stamp_preview;
 pub mod suggest_outline;
 #[cfg(test)]
 mod test_hooks;
-/// PdfCraft JA: the colour of texts selected together.
-mod text_colour;
 pub mod text_fonts;
 pub mod text_links;
+/// PdfCraft JA: the colour and size of texts selected together.
+mod text_look;
 mod text_preview;
 pub mod text_script;
 pub mod text_style_bookmarks;

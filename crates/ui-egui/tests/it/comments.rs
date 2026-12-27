@@ -1680,6 +1680,47 @@ fn shapes_take_a_fill_colour_from_the_quick_bar_and_properties() {
     assert_eq!(h.state().comment_prefs.style(CommentTool::Rectangle).fill, Some([0.0, 0.0, 1.0]));
 }
 
+/// PdfCraft JA: the left panel gives the selected text boxes a colour and a size, each as one step; with none selected it
+/// shows neither.
+#[test]
+fn the_left_panel_restyles_the_selected_text_boxes() {
+    let mut h = harness(|_| {});
+    for y in [40.0, 120.0] {
+        let shape = pdfcraft_engine::Shape::TextBox { rect: [40.0, y, 200.0, y + 40.0], font_size: 12.0 };
+        let style = pdfcraft_engine::Style::default_for(&shape);
+        let note = pdfcraft_engine::NewAnnotation { page: 0, shape, style, contents: "Pos. 3".into(), author: "Tester".into() };
+        let ctx = h.ctx.clone();
+        assert!(h.state_mut().apply_edit(&ctx, pdfcraft_engine::Edit::AddAnnotation(note)));
+    }
+    h.state_mut().views[0].session.comments.select_keys(&[]);
+    h.run_steps(2);
+    assert!(h.query_by_label("Properties").is_none(), "nothing selected");
+    h.state_mut().views[0].session.comments.select_keys(&[(0, 0), (0, 1)]);
+    h.run_steps(3);
+    let props = |h: &Harness<'static, PdfCraftApp>| {
+        let doc = h.state().session.get(h.state().views[0].id).unwrap();
+        [0, 1].map(|i| doc.comment_props(0, i).unwrap()).map(|p| (p.color.unwrap(), p.font_size.unwrap()))
+    };
+    let before = props(&h);
+    h.get_by_label("Red").click();
+    h.run_steps(4);
+    let red = props(&h);
+    assert!(red.iter().all(|(c, size)| c[0] > c[1] && c[0] > c[2] && *size == 12.0), "{red:?}");
+    h.get_by_role_and_label(egui::accesskit::Role::SpinButton, "Font size").focus();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.event(egui::Event::Text("20".into()));
+    h.run_steps(1);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+    assert_eq!(props(&h), red.map(|(c, _)| (c, 20.0)));
+    for expected in [red, before] {
+        assert!(h.execute("edit.undo"));
+        h.run_steps(3);
+        assert_eq!(props(&h), expected, "one undo step each");
+    }
+}
+
 /// Comment Properties ▸ Border shape puts an oval or a circle around a text box's text; a
 /// callout has none to choose. Make Properties Default carries it into the Text box tool.
 #[test]

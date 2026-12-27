@@ -908,7 +908,7 @@ fn apply_range_styles<'a>(
                 }
                 if let Some(color) = range.color {
                     line.color = color;
-                    line.origin.state.fill = vec![Op::new("rg", color.map(Object::Real).to_vec())];
+                    line.origin.state.recolour(color);
                 }
                 if let Some(spacing) = range.char_spacing {
                     line.origin.state.char_spacing = spacing / line.origin.k.max(1e-6);
@@ -2123,8 +2123,8 @@ pub(crate) fn rewrite_styled_block(
             if !shaped_runs.contains_key(&(row_index, pos)) {
                 state.scale *= calibration.get(&item.1).copied().unwrap_or(1.0);
             }
-            if let Some([r, g, b]) = overrides.get(&item.1).and_then(|r| r.color).or(style.color) {
-                state.fill = vec![Op::new("rg", vec![n(r), n(g), n(b)])];
+            if let Some(color) = overrides.get(&item.1).and_then(|r| r.color).or(style.color) {
+                state.recolour(color);
             }
             let inverse = Matrix(o.ctm).invert().ok_or_else(|| EditError::Invalid("the paragraph has a singular transform".into()))?;
             let mut tm = Matrix(source.origin.tm).then(&Matrix(source.origin.ctm)).then(&inverse).0;

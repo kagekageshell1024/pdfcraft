@@ -5889,6 +5889,21 @@ fn a_paragraph_selected_by_its_frame_takes_a_colour() {
     h.run_steps(4);
     let blue = block(&h);
     assert!(blue.color[2] > blue.color[0], "the next colour goes to the same paragraph: {:?}", blue.color);
+    // A size too, one step, and the paragraph stays selected in its new box.
+    h.get_by_role_and_label(Role::SpinButton, "Font size").focus();
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(egui::Event::Text("20".into()));
+    h.run_steps(1);
+    h.key_press(Key::Enter);
+    h.run_steps(4);
+    let large = block(&h);
+    assert_eq!((large.text.as_str(), large.color), (before.text.as_str(), blue.color));
+    assert!((large.size - 20.0).abs() < 0.01, "{} → {}", before.size, large.size);
+    h.get_by_label("1 object selected");
+    assert!(h.execute("edit.undo"));
+    h.run_steps(4);
+    assert!((block(&h).size - before.size).abs() < 0.01, "one undo brings the size back");
 }
 
 /// Contributor-original text, with an off-origin CropBox. Keep the moving paragraph last in

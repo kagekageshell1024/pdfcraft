@@ -42,9 +42,9 @@ pub(super) fn edit_panel(app: &mut PdfCraftApp, ui: &mut egui::Ui, g: &'static T
             Text::new(tl!("Drag the selection to move it. Esc clears the selection.").to_string()).show(ui);
         }
         // Format text at the top while text is selected or being added.
-        // PdfCraft JA: the colour of the texts among the objects selected together.
-        let coloured = count > 0 && super::text_colour::section(app, ui);
-        let formatting = format_section(app, ui) || coloured;
+        // PdfCraft JA: the colour and size of the texts among the objects selected together.
+        let restyled = count > 0 && super::text_look::section(app, ui);
+        let formatting = format_section(app, ui) || restyled;
 
         // The first section under the header needs no rule above it: the header already ends there.
         let modify = Section::fixed(tl!("Modify page").to_string());

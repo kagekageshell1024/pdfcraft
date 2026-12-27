@@ -1,4 +1,5 @@
 use super::fallback::is_type3_fallback;
+use super::lines::fill_color;
 use super::rewrite::vertical_advance;
 use super::{Dict, Document, EditError, HashMap, Matrix, Metrics, Object, Op, Rc};
 
@@ -61,6 +62,25 @@ impl TextState {
             dash: ts.dash.clone(),
             line_cap: ts.line_cap,
         }
+    }
+
+    /// PdfCraft JA: paints the text in RGB `color`. Text drawn as an outline shows only its stroke, and bold made by
+    /// stroking the letters in their own colour shows both, so the stroke takes the colour there too. An outline of
+    /// another colour is a design of its own and stays.
+    pub(crate) fn recolour(&mut self, color: [f64; 3]) {
+        let rgb = || color.map(pdfcraft_content::num).to_vec();
+        let outlined = match self.render_mode {
+            1 => true,
+            2 => {
+                let twin: Vec<Op> = self.stroke.iter().map(|op| Op { op: op.op.to_ascii_lowercase(), ..op.clone() }).collect();
+                fill_color(&twin) == fill_color(&self.fill)
+            }
+            _ => false,
+        };
+        if outlined {
+            self.stroke = vec![Op::new("RG", rgb())];
+        }
+        self.fill = vec![Op::new("rg", rgb())];
     }
 
     /// Operators that change how text is painted from `current` (the state where they run) to

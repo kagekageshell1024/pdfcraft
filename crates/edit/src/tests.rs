@@ -13738,6 +13738,43 @@ fn a_rewritten_paragraph_keeps_the_rendering_mode_stroke_and_width_set_inside_it
     }
 }
 
+/// PdfCraft JA: a chosen colour reaches the outline of text whose outline is what shows (`1 Tr`) or is its bold (`2 Tr`
+/// in one colour), whole or in part; black outlines had stayed around red letters. An outline of its own colour stays.
+#[test]
+fn a_chosen_colour_reaches_the_outline_of_stroked_text() {
+    let red = Some([1.0, 0.0, 0.0]);
+    let whole = BlockStyle { color: red, ..Default::default() };
+    let letters = text::RangeStyle {
+        range: 0..4,
+        family: None,
+        resource: None,
+        size: None,
+        color: red,
+        underline: None,
+        char_spacing: None,
+        scale: None,
+    };
+    let part = BlockStyle { ranges: vec![letters], ..Default::default() };
+    for (content, stroke) in [
+        ("BT /F1 72 Tf 2 Tr 0 g 0 G 2 w 40 400 Td (BOLD) Tj ET\n", "1 0 0 RG"),
+        ("BT /F1 72 Tf 2 Tr 2 w 40 400 Td (BOLD) Tj ET\n", "1 0 0 RG"),
+        ("0 0 1 rg 0 0 1 RG 2 Tr 2 w BT /F1 72 Tf 40 400 Td (BOLD) Tj ET\n", "1 0 0 RG"),
+        ("BT /F1 72 Tf 1 Tr 0 0 1 RG 2 w 40 400 Td (BOLD) Tj ET\n", "1 0 0 RG"),
+        ("BT /F1 72 Tf 2 Tr 0 g 0 0 1 RG 2 w 40 400 Td (BOLD) Tj ET\n", "0 0 1 RG"),
+    ] {
+        for style in [&whole, &part] {
+            let mut doc = text_page(content);
+            text::rewrite_block(&mut doc, 0, 0, Some("BOLD"), style).unwrap();
+            let doc = reopen(&doc);
+            let shows = painted_shows(&doc);
+            let joined = streams(&doc, 0).join("\n");
+            assert_eq!(shows.iter().map(|s| s.text.as_str()).collect::<String>(), "BOLD", "{content}: {joined}");
+            assert!(shows.iter().all(|s| s.stroke == [stroke]), "{content}: {shows:?}: {joined}");
+            assert_eq!(text::text_blocks(&doc, 0).unwrap()[0].color, [1.0, 0.0, 0.0], "{content}: {joined}");
+        }
+    }
+}
+
 /// The same for transparency: `/GS1 gs` (`/ca 0.2`) inside `BT` was not in force for the
 /// rewritten paragraph, so 20 % blue text came back opaque (#3509).
 #[test]

@@ -70,6 +70,8 @@ pub fn left_panel(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
     if app.left == LeftPanel::Tool("organize") && app.active.and_then(|i| app.views.get(i)).is_some_and(|v| !v.organize) {
         app.left = crate::organize_panel::workspace_panel(app.mode);
     }
+    // PdfCraft JA: the colour and size of the selected comment text boxes, above whatever the panel shows.
+    super::text_look::comment_section(app, ui);
     match app.left {
         // Organize pages has its own panel whenever the grid shows (with a document open).
         _ if app.active.is_some() && crate::organize_panel::showing(app) => crate::organize_panel::panel(app, ui),

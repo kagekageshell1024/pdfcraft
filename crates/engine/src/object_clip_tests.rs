@@ -283,7 +283,7 @@ fn texts_selected_together_take_one_colour_in_one_step() {
         s.get(a).unwrap().editable_objects(0).unwrap().into_iter().filter(|o| o.text.as_deref() != Some("Three")).map(|o| o.target).collect();
     assert!(objects.iter().any(|t| t.kind == ObjectKind::Image));
     let red = [1.0, 0.0, 0.0];
-    s.apply(a, Edit::RecolourText { page: 0, objects, color: red }).unwrap();
+    s.apply(a, Edit::RestyleText { page: 0, objects, color: Some(red), size: None }).unwrap();
     let after = colours(&s);
     for ((text, was), (now, is)) in before.iter().zip(&after) {
         assert_eq!(text, now);
@@ -291,4 +291,34 @@ fn texts_selected_together_take_one_colour_in_one_step() {
     }
     s.undo(a).unwrap();
     assert_eq!(colours(&s), before);
+}
+
+/// PdfCraft JA: they take one size in one step too, keeping their colours.
+#[test]
+fn texts_selected_together_take_one_size_in_one_step() {
+    let mut s = Session::new().with_clock(|| 1_700_000_000);
+    let content = "BT /F1 12 Tf 20 250 Td (One) Tj ET 0 0 1 rg BT 20 200 Td (Two) Tj ET 0 g BT 20 100 Td (Three) Tj ET";
+    let a = s.open("a.pdf", None, pdf(&[(content, "<< /Font << /F1 5 0 R >> >>")], &[HELVETICA.into()]), None).unwrap();
+    let text = crate::AddedText { text: "Added".into(), rect: [150.0, 240.0, 250.0, 260.0], ..Default::default() };
+    s.apply(a, Edit::AddText { page: 0, text }).unwrap();
+    let looks = |s: &Session| {
+        let doc = s.get(a).unwrap();
+        let mut all: Vec<(String, [f64; 3], f64)> = doc.text_blocks(0).iter().map(|b| (b.text.clone(), b.color, b.size)).collect();
+        all.extend(doc.added().iter().filter_map(|a| match &a.content {
+            crate::AddedContent::Text(t) => Some((t.text.clone(), t.color, t.size)),
+            _ => None,
+        }));
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    };
+    let before = looks(&s);
+    let objects: Vec<_> =
+        s.get(a).unwrap().editable_objects(0).unwrap().into_iter().filter(|o| o.text.as_deref() != Some("Three")).map(|o| o.target).collect();
+    s.apply(a, Edit::RestyleText { page: 0, objects, color: None, size: Some(18.0) }).unwrap();
+    for ((text, colour, was), (now, same, is)) in before.iter().zip(&looks(&s)) {
+        assert_eq!((text, colour), (now, same));
+        assert!((is - if text == "Three" { *was } else { 18.0 }).abs() < 0.01, "{text}: {was} → {is}");
+    }
+    s.undo(a).unwrap();
+    assert_eq!(looks(&s), before);
 }

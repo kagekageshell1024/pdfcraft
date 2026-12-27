@@ -143,8 +143,11 @@
   `with_edge_band`、追加した文字は `content_ui/sides.rs` の左右の辺 `Owner::AddedSide`）。
   入力中・選択中の段落は、枠の左右をドラッグすると幅が変わる（`object_ui.rs` の `widens`・`stretched`、`edit_text_ui.rs` の `rewrap_to`）。本家は枠のどこを引いても移動なので、本家のテスト
   `an_open_paragraphs_frame_takes_the_box_beside_its_text` のカーソルの確認は書き直しています
-- 「PDFを編集」で枠ごと選んだ文字（複数も可）の色をまとめて変える（`crates/engine/src/text_colour.rs` の
-  `Edit::RecolourText`、`crates/ui-egui/src/panels/text_colour.rs`）
+- 「PDFを編集」で枠ごと選んだ文字（複数も可）の色とサイズをまとめて変える（`crates/engine/src/text_look.rs` の
+  `Edit::RestyleText`、`crates/ui-egui/src/panels/text_look.rs`）。選んだテキストボックスの色とサイズも、左の欄の
+  「プロパティ」で変えられる（同じファイルの `comment_section`、`panels/tools.rs` の `left_panel` から呼ぶ）
+- 文字の色を変えるとき、輪郭の色も変える（`crates/edit/src/text/interp.rs` の `TextState::recolour`、`rewrite.rs` と
+  `text_regions/styled.rs` から使う）。塗りと輪郭を同じ色で重ねて太字にした文字は、本家では輪郭が元の色で残ります
 - 操作まわりの直し（どれも `crates/ui-egui/src/` の `PdfCraft JA` と書いた部分）:
   - 検索バーの上下ボタンと F3・Ctrl+G（`commands.rs` の `find.next`・`find.previous`）
   - 文書にヘッダーとフッターが1つだけのとき、「更新」は全ページを対象にする（`dialogs/marks_ui.rs` の `reach_every_page`）。

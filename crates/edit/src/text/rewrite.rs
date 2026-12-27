@@ -961,17 +961,18 @@ fn block_ops(
         ops.push(Op::new("cm", vec![n(1.0), n(0.0), n(0.0), n(1.0), n(ax), n(ay)]));
         ctm = Matrix([1.0, 0.0, 0.0, 1.0, ax, ay]).then(&ctm);
     }
-    // Painted as the paragraph was, including what its text object set before the first show.
-    ops.extend(plan.state.paint_ops(plan.after, ctm.0));
-    ops.push(Op::new("BT", vec![]));
     let mut state = plan.state.clone();
+    // PdfCraft JA: a chosen colour before the paint operators, which state the stroke.
+    if let Some(color) = plan.style.color {
+        state.recolour(color);
+    }
+    // Painted as the paragraph was, including what its text object set before the first show.
+    ops.extend(state.paint_ops(plan.after, ctm.0));
+    ops.push(Op::new("BT", vec![]));
     state.word_spacing = 0.0;
     // The font the next run is shown in: the one the BT sets, until a run of another fallback subset.
     let mut cursor = LineCursor { x: 0.0, y: 0.0, tw_set: 0.0, shown_font: show_font.clone() };
     state.font = Some((show_font, plan.size));
-    if let Some([r, g, bl]) = plan.style.color {
-        state.fill = vec![Op::new("rg", vec![n(r), n(g), n(bl)])];
-    }
     ops.extend(state.ops());
     ops.push(Op::new("Tm", plan.tm.iter().map(|v| n(*v)).collect()));
     let underlines = writer.write_all(wrapped, gaps, &mut cursor, &mut ops)?;

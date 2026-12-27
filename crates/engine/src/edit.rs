@@ -545,12 +545,13 @@ pub enum Edit {
         objects: Vec<ObjectTarget>,
         offset: [f64; 2],
     },
-    /// PdfCraft JA: paint the texts among `objects` (references from one inventory of `page`) in RGB `color`, as one
-    /// step; pictures and shapes among them keep theirs.
-    RecolourText {
+    /// PdfCraft JA: give the texts among `objects` (references from one inventory of `page`) an RGB `color`, a `size` in
+    /// points, or both, as one step; pictures and shapes among them keep theirs.
+    RestyleText {
         page: usize,
         objects: Vec<ObjectTarget>,
-        color: [f64; 3],
+        color: Option<[f64; 3]>,
+        size: Option<f64>,
     },
     /// Delete mixed existing and added objects together (references from one inventory of
     /// `page`), as one step: what Delete and Cut do to objects selected together.
